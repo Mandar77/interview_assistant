@@ -7,16 +7,17 @@
  */
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
   ArrowRight,
   AudioLines,
   BrainCircuit,
   Code2,
   LayoutGrid,
   MessagesSquare,
-  Terminal,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import { Button, Textarea } from "../ui";
 import { BrandMark } from "../ui/AppShell";
@@ -40,6 +41,7 @@ const FEATURES = [
 
 export default function HomePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const [jobDescription, setJobDescription] = useState("");
   const [interviewType, setInterviewType] = useState("technical");
@@ -47,6 +49,26 @@ export default function HomePage() {
   const [numQuestions, setNumQuestions] = useState(3);
   const [mySessions, setMySessions] = useState(0);
   const [runtime, setRuntime] = useState<RuntimeConfig | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  // A failed interview start sends the user back here. Restore what they typed
+  // and say why it failed — retyping a long job description because the model
+  // provider was briefly slow is the kind of thing that loses a user for good.
+  useEffect(() => {
+    const incoming = location.state as
+      | { restore?: { jobDescription?: string; interviewType?: string; difficulty?: string; numQuestions?: number }; error?: string }
+      | null;
+    if (!incoming) return;
+
+    if (incoming.restore?.jobDescription) setJobDescription(incoming.restore.jobDescription);
+    if (incoming.restore?.interviewType) setInterviewType(incoming.restore.interviewType);
+    if (incoming.restore?.difficulty) setDifficulty(incoming.restore.difficulty);
+    if (incoming.restore?.numQuestions) setNumQuestions(incoming.restore.numQuestions);
+    if (incoming.error) setStartError(incoming.error);
+
+    // Clear the history entry so a refresh doesn't resurrect the banner.
+    navigate(".", { replace: true, state: null });
+  }, [location.state, navigate]);
 
   // The same build serves both deployment tiers, so which interview types are
   // offered depends on what this backend can actually run. The hosted tier has
@@ -83,6 +105,7 @@ export default function HomePage() {
 
   const handleStartInterview = () => {
     if (!jobDescription.trim()) return;
+    setStartError(null);
     navigate("/interview", {
       state: { jobDescription, interviewType, difficulty, numQuestions },
     });
@@ -158,6 +181,19 @@ export default function HomePage() {
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             We'll extract the skills and generate matching questions.
           </p>
+
+          {startError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3"
+            >
+              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[var(--warning)]">Couldn't start that interview</p>
+                <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{startError}</p>
+              </div>
+            </div>
+          )}
 
           {/* JD */}
           <div className="mt-6">

@@ -42,6 +42,13 @@ _ALLOWED_KEYS = {"type", "properties", "items", "required", "enum", "description
 # 429 = rate limited (free tier, per-minute). 500/503 = transient server side.
 RETRYABLE_STATUS = {429, 500, 503}
 
+# How much of the budget the primary model may spend before the fallback is
+# tried. The rest is reserved so the fallback always gets a turn.
+PRIMARY_BUDGET_SHARE = 0.45
+# After the primary fails, skip it for this long rather than re-paying its
+# timeout on every subsequent call in the same interview.
+PRIMARY_COOLDOWN_SECONDS = 300.0
+
 
 def to_gemini_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
     """Translate a plain JSON Schema into Gemini's responseSchema dialect."""
@@ -77,6 +84,11 @@ class GeminiProvider(LLMProvider):
     """Google AI Studio REST client."""
 
     name = "gemini"
+
+    # Shared across instances: when the primary model is degraded it is
+    # degraded for every caller, and an interview makes many calls. Without
+    # this, each one re-pays the primary's timeout before falling back.
+    _primary_tripped_until: float = 0.0
 
     def __init__(
         self,
@@ -147,8 +159,25 @@ class GeminiProvider(LLMProvider):
         # fallback model, so the total cannot compound.
         deadline = time.monotonic() + self.deadline_seconds
 
+        # Give the primary only a share of the budget. Spending all of it there
+        # leaves nothing for the fallback — measured: the primary answered a
+        # trivial prompt in 109s while the fallback answered in 1.3s, so the
+        # whole call failed rather than falling back.
+        primary_deadline = deadline
+        if self.fallback_model and self.fallback_model != self.model:
+            primary_deadline = min(
+                deadline, time.monotonic() + self.deadline_seconds * PRIMARY_BUDGET_SHARE
+            )
+
+        # Breaker open: the primary timed out recently, so skip straight to the
+        # fallback instead of re-paying that wait on every call.
+        if time.monotonic() < GeminiProvider._primary_tripped_until and self.fallback_model:
+            logger.info("Gemini primary still cooling down; using %s", self.fallback_model)
+            fb = f"{self.base_url}/models/{self.fallback_model}:generateContent"
+            return self._first_text(self._post_with_retry(fb, payload, key, deadline))
+
         try:
-            data = self._post_with_retry(url, payload, key, deadline)
+            data = self._post_with_retry(url, payload, key, primary_deadline)
         except RuntimeError:
             # Persistent capacity failure on the primary model. A different
             # model is usually healthy, and a slightly different model is far
@@ -161,6 +190,9 @@ class GeminiProvider(LLMProvider):
             )
             if time.monotonic() >= deadline:
                 raise  # budget already spent; do not start a second chain
+            GeminiProvider._primary_tripped_until = (
+                time.monotonic() + PRIMARY_COOLDOWN_SECONDS
+            )
             fallback_url = f"{self.base_url}/models/{self.fallback_model}:generateContent"
             data = self._post_with_retry(fallback_url, payload, key, deadline)
 
@@ -182,8 +214,16 @@ class GeminiProvider(LLMProvider):
                 raise RuntimeError(
                     f"Gemini request exceeded its {self.deadline_seconds:.0f}s budget: {last_body}"
                 )
+            # Clamp the socket timeout to what is left of the budget. Without
+            # this the deadline only gates BETWEEN attempts, so one slow
+            # response runs to the full self.timeout and blows straight past
+            # it — measured in production: the primary model answered a
+            # trivial prompt in 109s while the budget was 45s.
+            remaining_budget = deadline - time.monotonic()
+            attempt_timeout = max(1.0, min(self.timeout, remaining_budget))
+
             try:
-                with httpx.Client(timeout=self.timeout) as client:
+                with httpx.Client(timeout=attempt_timeout) as client:
                     # Key goes in a header, never the query string. As a URL param
                     # it ends up in every exception message, log and stack trace.
                     response = client.post(
@@ -191,6 +231,18 @@ class GeminiProvider(LLMProvider):
                     )
                 response.raise_for_status()
                 return response.json()
+
+            except httpx.TimeoutException:
+                # A model that is merely slow never returns an error status, so
+                # it would otherwise never trigger the fallback. Treat the
+                # timeout as retryable and let the loop fall through to the
+                # fallback model, which may be healthy when the primary is not.
+                last_body = f"no response within {attempt_timeout:.0f}s"
+                logger.warning(
+                    "Gemini timed out after %.0fs (attempt %d/%d)",
+                    attempt_timeout, attempt + 1, self.max_retries + 1,
+                )
+                continue
 
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code if exc.response is not None else 0
