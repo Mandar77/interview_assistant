@@ -152,8 +152,28 @@ export default function InterviewRoom() {
       } catch (error) {
         console.error("Failed to load questions:", error);
         questionsLoadedRef.current = false; // Reset on error to allow retry
-        alert("Failed to load questions. Please try again.");
-        navigate("/");
+
+        // Send the user back with their configuration intact and a reason they
+        // can act on. Previously this dropped the job description entirely and
+        // said only "please try again", so a timeout looked identical to a
+        // genuine failure and the whole form had to be retyped.
+        const axiosErr = error as { code?: string; response?: { status?: number } };
+        const timedOut =
+          axiosErr?.code === "ECONNABORTED" || /timeout/i.test(String(error));
+        const status = axiosErr?.response?.status;
+
+        const reason = timedOut
+          ? "The AI took too long to respond. This usually means the model provider is busy — your job description has been kept, so you can try again right away."
+          : status
+            ? `The server returned an error (${status}). Your job description has been kept.`
+            : "Couldn't reach the server. Your job description has been kept.";
+
+        navigate("/", {
+          state: {
+            restore: location.state,
+            error: reason,
+          },
+        });
       }
     };
 

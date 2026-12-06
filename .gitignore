@@ -94,3 +94,6 @@ dist-ssr
 *.sln
 *.sw?
 frontend\package-lock.json
+# Test-run artifacts: bug reports and consistency dumps are regenerated on
+# every suite run, so they dirty the tree without carrying information.
+backend/tests/test_results/
