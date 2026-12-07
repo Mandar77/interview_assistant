@@ -127,9 +127,12 @@ export default function HomePage() {
         <div className="flex items-center gap-2.5">
           <BrandMark size={26} />
           {/* The wordmark wrapped to two lines at 375px: mark, toggle and two
-              CTAs leave it under 90px of room. Hidden below sm, same rule as
-              AppShell's header. */}
-          <span className="hidden whitespace-nowrap text-base font-semibold tracking-tight text-[var(--text)] sm:inline">
+              CTAs leave it under 90px of room.
+              `sr-only` rather than `hidden` below sm -- display:none would take
+              the product name out of the accessibility tree as well, leaving
+              the logo nameless on a phone. sr-only is out of flow, so the flex
+              gap does not reserve space for it either. */}
+          <span className="sr-only whitespace-nowrap text-base font-semibold tracking-tight text-[var(--text)] sm:not-sr-only">
             Interview Assistant
           </span>
         </div>

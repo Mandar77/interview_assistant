@@ -2,13 +2,51 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#08080a" />
-    <title>Interview Assistant</title>
 
     <!--
-      Fonts are self-hosted via @fontsource and imported from src/index.css.
+      Icons. The previous single <link> pointed at /vite.svg, which has never
+      existed in this project -- there was no public/ directory at all, so the
+      request fell through to the SPA rewrite and the browser was handed
+      index.html as its favicon. Every tab showed a blank globe.
+    -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!--
+      One theme-color per scheme. A single static value is wrong for an app
+      with a real light mode: the browser chrome ends up near-black behind a
+      white page. These are the measured values of --background in each theme.
+    -->
+    <meta name="theme-color" content="#f9fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0f13" media="(prefers-color-scheme: dark)" />
+
+    <title>Interview Assistant</title>
+    <meta
+      name="description"
+      content="Practice interviews against questions generated from a real job description. Answers are scored on five independent engines - technical correctness, language, speech, body language and time - and never averaged into one flattering number."
+    />
+
+    <!-- Social preview. og:image must be absolute; relative paths are ignored. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Interview Assistant" />
+    <meta property="og:title" content="Interview Assistant" />
+    <meta
+      property="og:description"
+      content="Interview practice that measures what matters. Five independent scoring engines, no combined rating."
+    />
+    <meta property="og:image" content="https://interview-assistant-8sl.pages.dev/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Interview Assistant" />
+    <meta property="og:url" content="https://interview-assistant-8sl.pages.dev/" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!--
+      Fonts are self-hosted via @fontsource and imported from src/main.tsx.
       The previous Google Fonts <link> was render-blocking and risked a layout
       shift as the face swapped in; it also only fetched Inter, so the mono
       family the tokens asked for was never actually downloaded and every

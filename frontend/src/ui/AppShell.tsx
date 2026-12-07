@@ -19,14 +19,38 @@ export interface NavItem {
   icon?: ReactNode;
 }
 
+/**
+ * The product mark.
+ *
+ * Was a ◆ glyph on an accent square -- a placeholder. Now the real icon.
+ *
+ * It is a full-bleed tile: the artwork's glow reaches 98% of the frame, so
+ * there is no transparent margin to trim and no point rendering it any way
+ * other than as an app icon. The backdrop baked into the PNG is #0c0f14,
+ * within two points of the dark theme's --background (#0a0f13), so it
+ * disappears into the header in dark mode and reads as a deliberate dark tile
+ * in light mode -- which is how app icons behave everywhere else.
+ *
+ * Served at 96px for a 22-26px slot: 4x the largest use, crisp on retina, and
+ * 14KB rather than the 198KB of the 512px PWA icon.
+ *
+ * Decorative by default. The wordmark beside it carries the accessible name,
+ * and where that wordmark is hidden below `sm` the container supplies one --
+ * so this never double-announces.
+ */
 export function BrandMark({ size = 24 }: { size?: number }) {
   return (
-    <div
-      className="flex items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-contrast)] font-bold"
-      style={{ width: size, height: size, fontSize: size * 0.55 }}
-    >
-      ◆
-    </div>
+    <img
+      src="/brand-mark.png"
+      alt=""
+      aria-hidden="true"
+      width={size}
+      height={size}
+      // Explicit dimensions + a fixed box: the header must not reflow when the
+      // image lands.
+      style={{ width: size, height: size }}
+      className="shrink-0 rounded-[var(--radius-control)]"
+    />
   );
 }
 
@@ -53,6 +77,7 @@ export default function AppShell({
           <button
             onClick={() => navigate(user?.role === "candidate" ? "/workspace" : "/employer")}
             className="flex items-center gap-2.5 transition-opacity hover:opacity-80"
+            aria-label="Interview Assistant"
           >
             <BrandMark />
             {/* At 375px the wordmark wrapped to two lines and pushed the header
