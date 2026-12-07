@@ -1,0 +1,72 @@
+# Deploy the frontend to Cloudflare Pages on every push to main.
+#
+# Why this exists: the Pages project was created by direct upload, so it has no
+# Git integration. Merging to main therefore changed nothing that users could
+# see -- the site kept serving whatever build was last uploaded by hand, and
+# two merges' worth of work sat invisible. This closes that gap.
+#
+# Required once, in Settings -> Secrets and variables -> Actions:
+#   secret   CLOUDFLARE_API_TOKEN   token with the "Cloudflare Pages: Edit" permission
+#   secret   CLOUDFLARE_ACCOUNT_ID  from the Cloudflare dashboard sidebar
+#   variable CLOUDFLARE_PROJECT     the Pages project name, as the dashboard
+#                                   lists it (NOT the full *.pages.dev host).
+#
+# Until those exist the job is skipped, not failed, so the rest of CI stays
+# green and nobody has to disable anything.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend → Cloudflare Pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deploy credentials are configured
+        id: creds
+        run: |
+          if [ -n "${{ secrets.CLOUDFLARE_API_TOKEN }}" ] \
+          && [ -n "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" ] \
+          && [ -n "${{ vars.CLOUDFLARE_PROJECT }}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cloudflare credentials not set — skipping deploy. See .github/workflows/deploy.yml for the three values needed."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      # Vite inlines VITE_* at build time, so these must be present here rather
+      # than configured on the Pages side. They are public URLs, not secrets.
+      - name: Build
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: frontend
+        run: npm run build
+
+      - name: Publish
+        if: steps.creds.outputs.ready == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy frontend/dist --project-name=${{ vars.CLOUDFLARE_PROJECT }} --branch=main
