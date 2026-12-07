@@ -25,7 +25,9 @@ export default function ScreenCaptureManager({
   onCapture,
   enableAutoCapture = true,
 }: ScreenCaptureManagerProps) {
-  const [captures, setCaptures] = useState<CaptureData[]>([]);
+  // Only the setter is used: captures are forwarded to the parent via
+  // onCapture, so retaining them here just grew an array nobody read.
+  const [, setCaptures] = useState<CaptureData[]>([]);
   const [isCapturing, setIsCapturing] = useState(false);
   const [lastCaptureTime, setLastCaptureTime] = useState<number>(0);
   const [captureCount, setCaptureCount] = useState(0);
@@ -185,11 +187,11 @@ export default function ScreenCaptureManager({
   };
 
   return (
-    <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4">
+    <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4">
       <div className="flex items-center justify-between mb-3">
         <h4 className="font-bold text-sm text-[var(--text)]">📸 Screen Capture</h4>
         {isRecording && enableAutoCapture && (
-          <span className="px-2 py-1 bg-[var(--success-soft)] text-[var(--success)] text-xs font-semibold rounded">
+          <span className="px-2 py-1 bg-[var(--success-soft)] text-[var(--success)] text-xs font-semibold rounded-[var(--radius-control)]">
             Auto-capturing
           </span>
         )}
@@ -200,11 +202,11 @@ export default function ScreenCaptureManager({
         <button
           onClick={handleManualCapture}
           disabled={isCapturing}
-          className="w-full px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:bg-[var(--text-disabled)] text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
+          className="w-full px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:bg-[var(--text-disabled)] text-white font-semibold rounded-[var(--radius-control)] transition-colors flex items-center justify-center gap-2"
         >
           {isCapturing ? (
             <>
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-[var(--radius-pill)] animate-spin"></div>
               Capturing...
             </>
           ) : (
@@ -215,7 +217,7 @@ export default function ScreenCaptureManager({
         </button>
 
         {/* Capture Stats */}
-        <div className="p-3 bg-[var(--surface-2)] rounded-lg space-y-1 text-sm">
+        <div className="p-3 bg-[var(--surface-2)] rounded-[var(--radius-panel)] space-y-1 text-sm">
           <div className="flex justify-between items-center">
             <span className="text-[var(--text-muted)]">Captures:</span>
             <span className="font-bold text-[var(--text)]">{captureCount}</span>
@@ -233,7 +235,7 @@ export default function ScreenCaptureManager({
         </div>
 
         {/* Instructions */}
-        <div className="p-3 bg-[var(--accent-soft)] rounded-lg border border-[var(--border)]">
+        <div className="p-3 bg-[var(--accent-soft)] rounded-[var(--radius-panel)] border border-[var(--border)]">
           <p className="text-xs text-[var(--text)] font-medium leading-relaxed">
             💡 {enableAutoCapture 
               ? `Drawing automatically captured every ${captureInterval}s while recording. Click "Capture Diagram" for immediate capture.`

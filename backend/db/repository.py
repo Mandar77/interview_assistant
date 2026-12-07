@@ -9,9 +9,12 @@ services CRUD + filtered queries without coupling them to a specific database.
 
 Backends:
   - JsonRepository: one JSON file per collection under ``data/platform/``.
-    Thread/async safe via an asyncio lock per process. Good for dev + the
-    free-tier single-instance EC2 deployment.
-  - (future) SqlRepository: same interface backed by SQLAlchemy/Postgres.
+    Thread/async safe via an asyncio lock per process. This is the only
+    backend that exists.
+  - (not written) SqlRepository: same interface backed by Postgres. Until it
+    exists, note that on a container host with an ephemeral filesystem —
+    Render's free tier included — these files do not survive a restart or a
+    redeploy, so platform data there is per-instance and temporary.
 
 The public surface is deliberately small so swapping backends is trivial:
     insert, get, update, delete, find, count

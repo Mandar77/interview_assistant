@@ -73,7 +73,7 @@ export default function AudioTestPage() {
       <header className="sticky top-0 z-40 border-b border-[var(--border)] glass">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-5">
           <div className="flex items-center gap-3">
-            <button onClick={() => navigate("/")} className="flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]">
+            <button onClick={() => navigate("/")} className="flex items-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]">
               <ArrowLeft size={16} /> Home
             </button>
             <div className="flex items-center gap-2">
@@ -127,10 +127,10 @@ export default function AudioTestPage() {
         {transcript ? (
           <Card className="px-6 py-5">
             <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Transcription</h2>
-            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+            <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
               <p className="whitespace-pre-wrap text-sm text-[var(--text)]">{transcript}</p>
             </div>
-            <div className="mt-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--accent-soft)] px-4 py-3">
+            <div className="mt-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--accent-soft)] px-4 py-3">
               <h3 className="mb-2 text-sm font-semibold text-[var(--accent)]">Quality check</h3>
               <ul className="space-y-1 text-sm text-[var(--text-secondary)]">
                 <li>✓ Does the transcript match what you said?</li>

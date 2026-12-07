@@ -1,124 +1,31 @@
 /*
-  Design System — Interview Assistant
+  Global stylesheet — Interview Assistant
   Location: frontend/src/index.css
 
-  Aesthetic: Linear/Vercel — dark-first, mono violet accent, 1px borders,
-  layered surfaces, restrained motion. A single semantic token layer drives
-  both themes; components reference tokens only (no hardcoded colors).
+  Colour, radius and motion tokens live in styles/tokens.css. This file loads
+  the fonts, maps tokens onto Tailwind utilities, and sets base typography.
 
-  Token layers:
-    :root          -> light theme values
-    .dark          -> dark theme overrides
-    @theme inline  -> maps tokens to Tailwind utilities (bg-surface, text-muted…)
+  Fonts are self-hosted via @fontsource rather than fetched from the Google
+  CDN. The CDN version was render-blocking and risked a layout shift as Inter
+  swapped in; it also meant the mono face named in the tokens was never
+  actually downloaded, so every score and timer fell back to whatever the
+  operating system happened to supply.
 */
 
+/* The @fontsource imports live in main.tsx, not here: a bare-package CSS
+   @import skips Vite's asset pipeline, so the generated @font-face rules kept
+   their package-relative ./files/*.woff2 paths, nothing was emitted, and every
+   face 404'd into a system fallback. Importing from JS lets the bundler
+   rewrite those URLs and emit the font files. */
+
 @import "tailwindcss";
+@import "./styles/tokens.css";
 
 /* Dark mode is class-driven (we toggle `.dark` on <html>). */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ─────────────────────────────────────────────────────────────────────────
-   1. Semantic tokens — LIGHT (default)
-   ───────────────────────────────────────────────────────────────────────── */
-:root {
-  /* Backgrounds & layered surfaces (low → high elevation) */
-  --background: #f7f7f8;          /* app canvas */
-  --surface: #ffffff;            /* base panel */
-  --surface-2: #fbfbfc;          /* nested panel */
-  --surface-3: #f1f1f3;          /* inset / hover fill */
-  --overlay: rgba(17, 17, 19, 0.45);
-
-  /* Borders & separators */
-  --border: #e6e6e9;
-  --border-strong: #d4d4d8;
-  --ring: rgba(110, 86, 207, 0.45);
-
-  /* Text */
-  --text: #18181b;               /* primary */
-  --text-secondary: #3f3f46;     /* secondary */
-  --text-muted: #71717a;         /* muted / captions */
-  --text-disabled: #a1a1aa;      /* disabled */
-  --text-inverse: #fafafa;       /* on accent / dark fills */
-
-  /* Brand accent (violet) */
-  --accent: #6e56cf;
-  --accent-hover: #7c66dc;
-  --accent-active: #6250b8;
-  --accent-soft: rgba(110, 86, 207, 0.10);
-  --accent-contrast: #ffffff;
-  --link: #5b4bc4;
-
-  /* Semantic states — muted on purpose. Status colour is for signalling, not
-     decoration; saturated greens/reds read as loud rather than professional.
-     All four clear WCAG AA (>=4.5:1) on --surface, which the previous
-     brighter set did not. */
-  --success: #1a7f37; --success-soft: rgba(26, 127, 55, 0.10);
-  --warning: #9a6700; --warning-soft: rgba(154, 103, 0, 0.10);
-  --error:   #c03532; --error-soft:   rgba(192, 53, 50, 0.10);
-  --info:    #0969da; --info-soft:    rgba(9, 105, 218, 0.10);
-
-  /* Elevation (shadows) — soft, layered, never heavy */
-  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.06);
-  --shadow-md: 0 4px 12px -2px rgba(24, 24, 27, 0.10), 0 2px 4px -2px rgba(24, 24, 27, 0.06);
-  --shadow-lg: 0 12px 32px -8px rgba(24, 24, 27, 0.18), 0 4px 8px -4px rgba(24, 24, 27, 0.08);
-  --shadow-glow: 0 0 0 1px rgba(110, 86, 207, 0.18), 0 8px 24px -6px rgba(110, 86, 207, 0.25);
-
-  /* Radius scale (restrained — no oversized rounding) */
-  --radius-xs: 5px;
-  --radius-sm: 7px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-
-  color-scheme: light;
-}
-
-/* ─────────────────────────────────────────────────────────────────────────
-   2. Semantic tokens — DARK
-   ───────────────────────────────────────────────────────────────────────── */
-.dark {
-  --background: #08080a;
-  --surface: #0e0e11;
-  --surface-2: #141418;
-  --surface-3: #1c1c21;
-  --overlay: rgba(0, 0, 0, 0.6);
-
-  --border: #232328;
-  --border-strong: #34343b;
-  --ring: rgba(139, 116, 240, 0.55);
-
-  --text: #f4f4f5;
-  --text-secondary: #c2c2c9;
-  --text-muted: #8a8a93;
-  --text-disabled: #56565e;
-  --text-inverse: #18181b;
-
-  --accent: #8b74f0;
-  --accent-hover: #9d89f5;
-  --accent-active: #7a63df;
-  --accent-soft: rgba(139, 116, 240, 0.14);
-  --accent-contrast: #0b0b0f;
-  --link: #a594f7;
-
-  /* Desaturated for the dark canvas: the previous --error (#ff6b6b) and
-     --warning (#ffa94d) were fully saturated and dominated every panel they
-     appeared in. These roughly halve perceived loudness (saturation x
-     lightness) while staying >=5:1 against --surface. */
-  --success: #4a9d5f; --success-soft: rgba(74, 157, 95, 0.12);
-  --warning: #c9973c; --warning-soft: rgba(201, 151, 60, 0.12);
-  --error:   #d9615a; --error-soft:   rgba(217, 97, 90, 0.12);
-  --info:    #5b9bd5; --info-soft:    rgba(91, 155, 213, 0.12);
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 14px -2px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 16px 40px -10px rgba(0, 0, 0, 0.65), 0 4px 10px -4px rgba(0, 0, 0, 0.5);
-  --shadow-glow: 0 0 0 1px rgba(139, 116, 240, 0.30), 0 8px 30px -6px rgba(139, 116, 240, 0.40);
-
-  color-scheme: dark;
-}
-
-/* ─────────────────────────────────────────────────────────────────────────
-   3. Expose tokens to Tailwind v4 utilities
+   Expose tokens to Tailwind utilities
    ───────────────────────────────────────────────────────────────────────── */
 @theme inline {
   --color-background: var(--background);
@@ -151,35 +58,35 @@
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
 
-  --radius-xs: var(--radius-xs);
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
-  --radius-lg: var(--radius-lg);
-  --radius-xl: var(--radius-xl);
+  --radius-control: var(--radius-control);
+  --radius-panel: var(--radius-panel);
+  --radius-pill: var(--radius-pill);
 
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
-  --shadow-glow: var(--shadow-glow);
 
-  /* Type scale — modern, readable. Body 15px, tight headings. */
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+  /* One family for prose and UI, one for anything numeric. */
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
-  --text-2xs: 0.6875rem;  /* 11 */
+  /* Modular scale, ratio 1.25 — an application, not a marketing page, so the
+     steps stay tight enough to build dense readouts. Display sizes are fluid
+     so a headline does not have to be re-tuned per breakpoint. */
+  --text-2xs: 0.6875rem;  /* 11 — axis labels, units */
   --text-xs: 0.75rem;     /* 12 */
   --text-sm: 0.8125rem;   /* 13 */
-  --text-base: 0.9375rem; /* 15 */
+  --text-base: 0.9375rem; /* 15 — body */
   --text-md: 1rem;        /* 16 */
-  --text-lg: 1.125rem;    /* 18 */
-  --text-xl: 1.375rem;    /* 22 */
-  --text-2xl: 1.75rem;    /* 28 */
-  --text-3xl: 2.25rem;    /* 36 */
-  --text-4xl: 3rem;       /* 48 */
+  --text-lg: 1.25rem;     /* 20 */
+  --text-xl: 1.5625rem;   /* 25 */
+  --text-2xl: 1.953rem;   /* 31 */
+  --text-3xl: clamp(2.2rem, 1.6rem + 2.6vw, 3.052rem);
+  --text-4xl: clamp(2.8rem, 1.9rem + 4.2vw, 4.768rem);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   4. Base
+   Base
    ───────────────────────────────────────────────────────────────────────── */
 * {
   border-color: var(--border);
@@ -190,7 +97,6 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "cv11", "ss01";
 }
 
 body {
@@ -199,15 +105,46 @@ body {
   color: var(--text);
   font-size: var(--text-base);
   line-height: 1.55;
-  letter-spacing: -0.006em;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  /* Only colour transitions on a theme flip; backgrounds painting at a
+     different rate than text produces a visible flash. */
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
 }
 
-h1, h2, h3, h4 {
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+/* Display type: tight leading, negative tracking, and the weight contrast the
+   direction depends on (200 against 600, not 400 against 600). */
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.022em;
+  line-height: 1.08;
   font-weight: 600;
   color: var(--text);
+  text-wrap: balance;
+}
+
+h1 {
+  font-weight: 200;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Prose stays inside a comfortable measure. */
+.measure {
+  max-width: 68ch;
+}
+
+/* Numerals line up and can be compared down a column. Applied wherever a
+   figure is read as data rather than prose. */
+.tabular,
+[data-numeric] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
 }
 
 ::selection {
@@ -215,141 +152,199 @@ h1, h2, h3, h4 {
   color: var(--text);
 }
 
-/* Inputs inherit theme text (fixes the invisible-text problem at the root) */
-input, textarea, select {
+/* Inputs inherit theme text. A select's background is NOT reset by Tailwind's
+   preflight, so on a dark surface the option list can end up light-on-light. */
+input,
+textarea,
+select {
   color: var(--text);
   font-family: inherit;
 }
-input::placeholder, textarea::placeholder {
+
+select {
+  background-color: var(--surface-2);
+}
+
+select option {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+input::placeholder,
+textarea::placeholder {
   color: var(--text-muted);
   opacity: 1;
 }
 
-/*
-  Native <select> readability.
-
-  Tailwind's preflight forces `background-color: transparent` on <select>, so the
-  browser paints the closed control and its dropdown popup on the system default
-  (white on Windows/Chrome) while the text above inherits `--text`. In dark mode
-  that is near-white-on-white: the chosen language and the whole option list read
-  as blank. Pin an opaque surface on the control, its options and its optgroups so
-  the list stays legible in either theme.
-
-  These live in @layer base on purpose: component-level `bg-*` / `text-*`
-  utilities (e.g. the focus state on <Select>) still override them.
-*/
-@layer base {
-  select {
-    background-color: var(--surface-2);
-  }
-  select:disabled {
-    background-color: var(--surface-3);
-    color: var(--text-disabled);
-  }
-  select option,
-  select optgroup {
-    background-color: var(--surface-2);
-    color: var(--text);
-  }
-  /* Opaque on purpose: --accent-soft is translucent, and the white system popup
-     behind it would bleed through and wash the label out again. */
-  select option:checked,
-  select option:hover {
-    background-color: var(--surface-3);
-    color: var(--accent);
-  }
-}
-
-/* Visible, consistent focus ring for keyboard users */
+/* One focus ring, everywhere, for keyboard users. */
 :focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   5. Motion
+   Motion
+   Every animation is transform/opacity only: those are the two properties the
+   compositor can handle without re-running layout or paint.
    ───────────────────────────────────────────────────────────────────────── */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes fade-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
-@keyframes fade-in-fast {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
+
 @keyframes scale-in {
-  from { opacity: 0; transform: scale(0.97); }
-  to   { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale3d(0.97, 0.97, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
 }
-@keyframes slide-up {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes shimmer {
-  0%   { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+
+@keyframes sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
 }
 
 @layer utilities {
-  .animate-fade-in   { animation: fade-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .animate-fade-in-fast { animation: fade-in-fast 0.25s ease both; }
-  .animate-scale-in  { animation: scale-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .animate-slide-up  { animation: slide-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
-
-  /* Staggered list entrance: add .stagger to a parent */
-  .stagger > * { animation: slide-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .stagger > *:nth-child(1) { animation-delay: 0.02s; }
-  .stagger > *:nth-child(2) { animation-delay: 0.06s; }
-  .stagger > *:nth-child(3) { animation-delay: 0.10s; }
-  .stagger > *:nth-child(4) { animation-delay: 0.14s; }
-  .stagger > *:nth-child(5) { animation-delay: 0.18s; }
-  .stagger > *:nth-child(6) { animation-delay: 0.22s; }
-
-  /* Skeleton shimmer */
-  .skeleton {
-    background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 37%, var(--surface-3) 63%);
-    background-size: 200% 100%;
-    animation: shimmer 1.4s ease-in-out infinite;
+  .animate-rise-in {
+    animation: rise-in var(--dur-slow) var(--ease-out) both;
+  }
+  .animate-fade-in {
+    animation: fade-in var(--dur-base) var(--ease-out) both;
+  }
+  .animate-scale-in {
+    animation: scale-in var(--dur-base) var(--ease-out) both;
   }
 
-  /* Subtle grid backdrop for hero / empty surfaces */
+  /*
+    One orchestrated page-load reveal. The direction calls for a single
+    staggered entrance rather than effects scattered across the page, so this
+    is applied once per view, to the hero's direct children.
+  */
+  .stagger > * {
+    animation: rise-in var(--dur-slow) var(--ease-out) both;
+  }
+  .stagger > *:nth-child(1) { animation-delay: calc(var(--stagger) * 0); }
+  .stagger > *:nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
+  .stagger > *:nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+  .stagger > *:nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
+  .stagger > *:nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
+  .stagger > *:nth-child(6) { animation-delay: calc(var(--stagger) * 5); }
+
+  /* Press feedback. Pointer devices only — a tap on touch already has its own
+     affordance, and the scale fights with scroll momentum. */
+  @media (hover: hover) and (pointer: fine) {
+    .press:active {
+      transform: scale(0.97);
+      transition: transform var(--dur-instant) var(--ease-out);
+    }
+  }
+
+  /* Skeletons: the sweep moves a gradient layer by transform, so no paint. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: var(--surface-3);
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--surface-2),
+      transparent
+    );
+    animation: sweep 1.4s var(--ease-in-out) infinite;
+  }
+
+  /* The instrument grid. Low contrast, masked so it fades out rather than
+     stopping at a hard edge. */
   .bg-grid {
     background-image:
-      linear-gradient(to right, var(--border) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--border) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
-  }
-
-  .text-gradient {
-    background: linear-gradient(120deg, var(--text) 30%, var(--accent) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 35%, transparent 100%);
   }
 
   .glass {
-    background: color-mix(in srgb, var(--surface) 70%, transparent);
-    backdrop-filter: blur(14px) saturate(1.4);
-    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
+    backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
   }
 }
 
+/*
+  Reduced motion: keep opacity so entrances still read as arriving, drop every
+  translate, scale and looping animation. Elements must finish visible — an
+  animation that only sets opacity in its keyframes would otherwise leave
+  content hidden.
+*/
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .stagger > *,
+  .animate-rise-in,
+  .animate-scale-in,
+  .animate-fade-in {
+    animation: fade-in 0.01ms both !important;
+  }
+
+  .skeleton::after {
+    animation: none;
+  }
+
+  .press:active {
+    transform: none;
   }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   6. Scrollbar
+   Scrollbar
    ───────────────────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   border: 2px solid var(--background);
 }
-::-webkit-scrollbar-thumb:hover { background: var(--text-disabled); }
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-disabled);
+}

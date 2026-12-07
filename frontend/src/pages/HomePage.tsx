@@ -11,9 +11,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
-  AudioLines,
   BrainCircuit,
-  Code2,
   LayoutGrid,
   MessagesSquare,
   Sparkles,
@@ -33,10 +31,18 @@ const INTERVIEW_TYPES = [
   { value: "oa", label: "Coding (OA)", icon: Terminal },
 ] as const;
 
-const FEATURES = [
-  { icon: AudioLines, title: "Speech analysis", desc: "Pace, clarity, filler words, and confidence — measured in real time." },
-  { icon: BrainCircuit, title: "AI evaluation", desc: "Technical accuracy, problem-solving, and communication, scored on a rubric." },
-  { icon: Code2, title: "Detailed feedback", desc: "A structured report with per-category scores and concrete next steps." },
+/*
+  What the engine actually measures. Each row is a real evaluation engine from
+  the backend with the range it reports. The three icon cards this replaces
+  said "AI evaluation" and "Detailed feedback", which told a candidate nothing
+  about what would be judged.
+*/
+const MEASURES = [
+  { engine: "Technical correctness", signal: "Relevance-gated accuracy", range: "0–100", critical: true },
+  { engine: "Language quality", signal: "Grammar, clarity, concision", range: "0–100", critical: false },
+  { engine: "Speech delivery", signal: "Pace, fillers, pause control", range: "0–100", critical: false },
+  { engine: "Body language", signal: "Eye contact, posture, gestures", range: "0–100", critical: false },
+  { engine: "Time management", signal: "Use of the allotted time", range: "0–100", critical: false },
 ];
 
 export default function HomePage() {
@@ -120,7 +126,10 @@ export default function HomePage() {
       <header className="relative z-10 mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
         <div className="flex items-center gap-2.5">
           <BrandMark size={26} />
-          <span className="text-base font-semibold tracking-tight text-[var(--text)]">
+          {/* The wordmark wrapped to two lines at 375px: mark, toggle and two
+              CTAs leave it under 90px of room. Hidden below sm, same rule as
+              AppShell's header. */}
+          <span className="hidden whitespace-nowrap text-base font-semibold tracking-tight text-[var(--text)] sm:inline">
             Interview Assistant
           </span>
         </div>
@@ -137,20 +146,57 @@ export default function HomePage() {
 
       <main className="relative z-10 mx-auto max-w-6xl px-6 pb-24">
         {/* Hero copy */}
-        <section className="mx-auto max-w-2xl pt-16 text-center animate-slide-up">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-[var(--shadow-sm)]">
-            <Sparkles size={13} className="text-[var(--accent)]" />
-            Multi-modal AI interview coaching
-          </span>
-          <h1 className="mt-6 text-4xl font-semibold leading-[1.08] tracking-tight text-[var(--text)] sm:text-5xl">
-            Practice interviews that
-            <br />
-            <span className="text-gradient">feel completely real.</span>
-          </h1>
-          <p className="mx-auto mt-5 max-w-xl text-md leading-relaxed text-[var(--text-secondary)]">
-            Paste a job description and we generate a tailored mock interview — then analyze your
-            speech, code, and delivery with the same engine employers use to assess candidates.
-          </p>
+        {/*
+          Asymmetric and left-aligned. What this replaces was the centred
+          eyebrow / headline / subcopy stack with an accent-coloured last word
+          in a gradient — the exact template this refactor set out to remove,
+          and gradient headline text is banned outright.
+        */}
+        <section className="grid gap-10 pt-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-end lg:gap-16">
+          <div className="stagger">
+            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-2xs font-medium uppercase tracking-[0.14em] text-[var(--text-muted)]">
+              <Sparkles size={12} className="text-[var(--accent)]" aria-hidden />
+              Multi-modal assessment
+            </span>
+            {/* Weight 200 against 600 is the contrast the direction depends on. */}
+            <h1 className="mt-5 text-3xl text-[var(--text)]">
+              Interview practice that
+              <br />
+              <span className="font-semibold">measures what matters.</span>
+            </h1>
+            <p className="measure mt-5 text-md leading-relaxed text-[var(--text-secondary)]">
+              Paste a job description and we generate questions grounded in its actual systems and
+              scale. Answers are scored on five independent engines — never averaged into one
+              flattering number.
+            </p>
+          </div>
+
+          {/* The readout. Naming the engines up front is the product claim. */}
+          <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)] animate-fade-in">
+            <div className="flex items-baseline justify-between border-b border-[var(--border)] px-5 py-3">
+              <h2 className="text-2xs font-medium uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                Evaluation engines
+              </h2>
+              <span className="tabular text-2xs text-[var(--text-muted)]">0–100</span>
+            </div>
+            <ul className="divide-y divide-[var(--border)]">
+              {MEASURES.map((m) => (
+                <li key={m.engine} className="flex items-center justify-between gap-4 px-5 py-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-[var(--text)]">{m.engine}</p>
+                    <p className="truncate text-xs text-[var(--text-muted)]">{m.signal}</p>
+                  </div>
+                  {m.critical ? (
+                    <span className="shrink-0 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2 py-0.5 text-2xs font-medium uppercase tracking-wide text-[var(--accent)]">
+                      Critical
+                    </span>
+                  ) : (
+                    <span className="tabular shrink-0 text-xs text-[var(--text-muted)]">{m.range}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
 
         {/* Returning user — only for a signed-in user with their own history */}
@@ -158,10 +204,10 @@ export default function HomePage() {
           <div className="mx-auto mt-8 max-w-2xl animate-fade-in">
             <button
               onClick={() => navigate("/progress")}
-              className="flex w-full items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5 text-left shadow-[var(--shadow-sm)] transition-all hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
+              className="flex w-full items-center justify-between rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5 text-left shadow-[var(--shadow-sm)] transition-[background-color,border-color,color,box-shadow,transform] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
             >
               <div>
-                <p className="text-sm font-medium text-[var(--text)]">Welcome back, {user.username} 👋</p>
+                <p className="text-sm font-medium text-[var(--text)]">Welcome back, {user.username}</p>
                 <p className="text-sm text-[var(--text-muted)]">
                   You've completed {mySessions} practice session{mySessions > 1 ? "s" : ""}
                 </p>
@@ -174,7 +220,7 @@ export default function HomePage() {
         )}
 
         {/* Configurator */}
-        <section className="mx-auto mt-10 max-w-2xl rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] p-7 shadow-[var(--shadow-lg)] animate-scale-in">
+        <section className="mx-auto mt-10 max-w-2xl rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-7 shadow-[var(--shadow-lg)] animate-scale-in">
           <h2 className="text-xl font-semibold tracking-tight text-[var(--text)]">
             Configure your interview
           </h2>
@@ -185,7 +231,7 @@ export default function HomePage() {
           {startError && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3"
+              className="mt-4 flex items-start gap-2.5 rounded-[var(--radius-panel)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3"
             >
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden />
               <div className="min-w-0">
@@ -222,7 +268,7 @@ export default function HomePage() {
                   <button
                     key={t.value}
                     onClick={() => setInterviewType(t.value)}
-                    className={`flex flex-col items-center gap-2 rounded-[var(--radius-md)] border px-3 py-4 transition-all ${
+                    className={`flex flex-col items-center gap-2 rounded-[var(--radius-panel)] border px-3 py-4 transition-[background-color,border-color,color,box-shadow,transform] ${
                       active
                         ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
                         : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
@@ -248,12 +294,12 @@ export default function HomePage() {
               <label className="mb-2 block text-sm font-medium text-[var(--text-secondary)]">
                 Difficulty
               </label>
-              <div className="flex gap-1 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] p-1">
+              <div className="flex gap-1 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] p-1">
                 {["easy", "medium", "hard"].map((level) => (
                   <button
                     key={level}
                     onClick={() => setDifficulty(level)}
-                    className={`flex-1 rounded-[var(--radius-sm)] py-1.5 text-sm font-medium capitalize transition-all ${
+                    className={`flex-1 rounded-[var(--radius-control)] py-1.5 text-sm font-medium capitalize transition-[background-color,border-color,color,box-shadow,transform] ${
                       difficulty === level
                         ? "bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-sm)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -303,27 +349,15 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Features */}
-        <section className="mx-auto mt-20 grid max-w-4xl gap-4 sm:grid-cols-3 stagger">
-          {FEATURES.map((f) => {
-            const Icon = f.icon;
-            return (
-              <div
-                key={f.title}
-                className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)] transition-all hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
-              >
-                <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <Icon size={18} strokeWidth={1.75} />
-                </div>
-                <h3 className="mt-4 text-base font-semibold text-[var(--text)]">{f.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-muted)]">{f.desc}</p>
-              </div>
-            );
-          })}
-        </section>
-
-        <footer className="mt-20 text-center text-sm text-[var(--text-muted)]">
-          Built with FastAPI, Whisper, Ollama & React · © 2026 Interview Assistant
+        {/*
+          The footer used to claim "Built with ... Ollama", which is only true
+          of the self-hosted build — this deployment runs a hosted model.
+          Naming a stack at all invites being checked, so it now states only
+          what the page itself can back up.
+        */}
+        <footer className="mt-24 flex flex-col gap-2 border-t border-[var(--border)] pt-6 text-sm text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
+          <span>© 2026 Interview Assistant</span>
+          <span className="tabular text-xs">Five engines · 0–100 · no combined score</span>
         </footer>
       </main>
     </div>

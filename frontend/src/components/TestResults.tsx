@@ -59,7 +59,7 @@ function statusOf(status: string, passed: boolean) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+    <div className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)]">
       {children}
     </div>
   );
@@ -70,7 +70,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
     return (
       <Shell>
         <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+          <div className="h-7 w-7 animate-spin rounded-[var(--radius-pill)] border-2 border-[var(--accent)] border-t-transparent" />
           <p className="text-sm font-medium text-[var(--text-secondary)]">Running tests…</p>
         </div>
       </Shell>
@@ -98,7 +98,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
         <div className="mb-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span
-              className="inline-block h-1.5 w-1.5 rounded-full"
+              className="inline-block h-1.5 w-1.5 rounded-[var(--radius-pill)]"
               style={{ background: headerTone }}
               aria-hidden
             />
@@ -111,9 +111,9 @@ export default function TestResults({ results, loading }: TestResultsProps) {
         </div>
 
         {/* Pass-rate rail: one thin bar instead of a coloured background */}
-        <div className="mb-3 h-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
+        <div className="mb-3 h-1 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
           <div
-            className="h-full rounded-full transition-all duration-500"
+            className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500"
             style={{ width: `${Math.max(0, Math.min(100, results.pass_rate))}%`, background: headerTone }}
           />
         </div>
@@ -151,7 +151,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
                     {test.description || `Test case ${test.test_case_index + 1}`}
                   </span>
                   {test.is_hidden && (
-                    <span className="shrink-0 rounded-[var(--radius-xs)] bg-[var(--surface-3)] px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                    <span className="shrink-0 rounded-[var(--radius-control)] bg-[var(--surface-3)] px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
                       Hidden
                     </span>
                   )}
@@ -176,7 +176,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
                         <p className="mb-1 text-2xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
                           Expected
                         </p>
-                        <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">
+                        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">
                           {test.expected_output}
                         </pre>
                       </div>
@@ -184,7 +184,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
                         <p className="mb-1 text-2xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
                           Received
                         </p>
-                        <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">
+                        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">
                           {test.actual_output}
                         </pre>
                       </div>
@@ -196,7 +196,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
                       <p className="mb-1 flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
                         <AlertTriangle size={11} style={{ color: tone }} aria-hidden /> Error
                       </p>
-                      <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">
+                      <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-secondary)]">
                         {test.error}
                       </pre>
                     </div>

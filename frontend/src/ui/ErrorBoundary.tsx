@@ -26,8 +26,8 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
     if (this.state.error) {
       return (
         <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-6">
-          <div className="w-full max-w-md rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)]">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--error-soft)] text-[var(--error)] text-xl">
+          <div className="w-full max-w-md rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)]">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--error-soft)] text-[var(--error)] text-xl">
               !
             </div>
             <h1 className="text-lg font-semibold text-[var(--text)]">
@@ -36,19 +36,19 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
             <p className="mt-2 text-sm text-[var(--text-muted)]">
               The page hit an unexpected error. You can reload, or head back home.
             </p>
-            <pre className="mt-4 max-h-32 overflow-auto rounded-[var(--radius-sm)] bg-[var(--surface-3)] p-3 text-left text-xs text-[var(--text-secondary)]">
+            <pre className="mt-4 max-h-32 overflow-auto rounded-[var(--radius-control)] bg-[var(--surface-3)] p-3 text-left text-xs text-[var(--text-secondary)]">
               {this.state.error.message}
             </pre>
             <div className="mt-6 flex justify-center gap-3">
               <button
                 onClick={() => window.location.reload()}
-                className="rounded-[var(--radius-sm)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)]"
+                className="rounded-[var(--radius-control)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)]"
               >
                 Reload
               </button>
               <button
                 onClick={() => (window.location.href = "/")}
-                className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition hover:bg-[var(--surface-3)]"
+                className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--text)] transition hover:bg-[var(--surface-3)]"
               >
                 Go home
               </button>

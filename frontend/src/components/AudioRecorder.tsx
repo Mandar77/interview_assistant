@@ -149,7 +149,7 @@ export default function AudioRecorder({
         <button
           onClick={startRecording}
           disabled={recording || disabled || hasStartedRef.current}
-          className="inline-flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-panel)] bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)]"
         >
           <Mic size={15} aria-hidden />
           {recording ? "Recording…" : "Start answer"}
@@ -158,7 +158,7 @@ export default function AudioRecorder({
         <button
           onClick={stopRecording}
           disabled={!recording || disabled}
-          className="inline-flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface-2)] px-5 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-3)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-panel)] border border-[var(--border-strong)] bg-[var(--surface-2)] px-5 py-2.5 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-3)] disabled:cursor-not-allowed disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)]"
         >
           <Square size={13} aria-hidden />
           Stop answer
@@ -166,14 +166,14 @@ export default function AudioRecorder({
       </div>
 
       {recording && (
-        <div className="flex items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--error)]" aria-hidden />
+        <div className="flex items-center justify-center gap-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5">
+          <span className="h-1.5 w-1.5 rounded-[var(--radius-pill)] bg-[var(--error)]" aria-hidden />
           <span className="text-sm text-[var(--text-secondary)]">Recording in progress</span>
         </div>
       )}
 
       {error && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--error)] bg-[var(--error-soft)] px-3 py-2.5">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--error)] bg-[var(--error-soft)] px-3 py-2.5">
           <p className="text-sm text-[var(--error)]">{error}</p>
         </div>
       )}

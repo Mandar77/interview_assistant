@@ -11,7 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { CheckCircle2, ShieldAlert, Users } from "lucide-react";
 import { recruiterApi, type CandidatePanelRow } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
-import { Badge, Button, EmptyState, Skeleton } from "../../ui";
+import { Button, EmptyState, Skeleton } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, formatScore, getScoreColor } from "../../lib/utils";
 
@@ -74,7 +74,7 @@ export default function RecruiterPanel() {
           description="When candidates complete an assigned assessment, they'll appear here for review."
         />
       ) : (
-        <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
+        <div className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
@@ -125,7 +125,7 @@ export default function RecruiterPanel() {
       {detail && (
         <div className="fixed inset-0 z-50 flex justify-end" style={{ background: "var(--overlay)" }} onClick={() => setDetail(null)}>
           <div
-            className="h-full w-full max-w-md animate-slide-up overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-lg)]"
+            className="h-full w-full max-w-md animate-rise-in overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-lg)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-start justify-between">
@@ -133,12 +133,12 @@ export default function RecruiterPanel() {
                 <h2 className="text-lg font-semibold text-[var(--text)]">{detail.attempt.candidate_username}</h2>
                 <p className="text-sm text-[var(--text-muted)]">{detail.assessment_title}</p>
               </div>
-              <button onClick={() => setDetail(null)} className="rounded-[var(--radius-xs)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]">
+              <button onClick={() => setDetail(null)} className="rounded-[var(--radius-control)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]">
                 ✕
               </button>
             </div>
 
-            <div className="mb-5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+            <div className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
               <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Overall score</p>
               <p className={cn("mt-0.5 font-mono text-3xl font-semibold", scoreColor(detail.attempt.overall_score))}>
                 {formatScore(detail.attempt.overall_score)}<span className="text-lg text-[var(--text-muted)]">/100</span>

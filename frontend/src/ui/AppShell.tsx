@@ -22,7 +22,7 @@ export interface NavItem {
 export function BrandMark({ size = 24 }: { size?: number }) {
   return (
     <div
-      className="flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-contrast)] font-bold"
+      className="flex items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-contrast)] font-bold"
       style={{ width: size, height: size, fontSize: size * 0.55 }}
     >
       ◆
@@ -55,7 +55,11 @@ export default function AppShell({
             className="flex items-center gap-2.5 transition-opacity hover:opacity-80"
           >
             <BrandMark />
-            <span className="text-base font-semibold tracking-tight text-[var(--text)]">
+            {/* At 375px the wordmark wrapped to two lines and pushed the header
+                to 60px tall: mark + wordmark + toggle + two CTAs do not fit in
+                375px. Hidden below sm, matching the nav (md) and the user block
+                (sm); the mark alone still identifies and still navigates. */}
+            <span className="hidden whitespace-nowrap text-base font-semibold tracking-tight text-[var(--text)] sm:inline">
               {title || "Interview Assistant"}
             </span>
           </button>
@@ -69,7 +73,7 @@ export default function AppShell({
                   key={item.to}
                   onClick={() => navigate(item.to)}
                   className={cn(
-                    "flex items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium transition-colors",
+                    "flex items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-1.5 text-sm font-medium transition-colors",
                     active
                       ? "bg-[var(--surface-3)] text-[var(--text)]"
                       : "text-[var(--text-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
@@ -94,12 +98,12 @@ export default function AppShell({
                     {user.role.replace("_", " ")}
                   </p>
                 </div>
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-sm font-semibold text-[var(--accent)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-sm font-semibold text-[var(--accent)]">
                   {(user.username[0] || "?").toUpperCase()}
                 </div>
                 <button
                   onClick={logout}
-                  className="rounded-[var(--radius-sm)] px-2.5 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
+                  className="rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
                 >
                   Sign out
                 </button>
@@ -118,7 +122,7 @@ export default function AppShell({
                   key={item.to}
                   onClick={() => navigate(item.to)}
                   className={cn(
-                    "flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium transition-colors",
+                    "flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-1.5 text-sm font-medium transition-colors",
                     active ? "bg-[var(--surface-3)] text-[var(--text)]" : "text-[var(--text-muted)]"
                   )}
                 >

@@ -237,19 +237,19 @@ export default function CameraPreview({
   // =========================================================================
 
   return (
-    <div className={`bg-[var(--surface)] rounded-xl shadow-[var(--shadow-md)] p-4 ${className}`}>
+    <div className={`bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-md)] p-4 ${className}`}>
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-lg font-bold flex items-center gap-2 text-[var(--text)]">
           📹 Video Feed
         </h3>
         {mediaPipeReady && enableMediaPipe && (
-          <span className="rounded-[var(--radius-xs)] bg-[var(--success-soft)] px-2 py-1 text-xs font-medium text-[var(--success)]">
+          <span className="rounded-[var(--radius-control)] bg-[var(--success-soft)] px-2 py-1 text-xs font-medium text-[var(--success)]">
             🤖 AI Active
           </span>
         )}
       </div>
 
-      <div className="aspect-video bg-gray-900 rounded-lg overflow-hidden relative">
+      <div className="relative aspect-video overflow-hidden rounded-[var(--radius-panel)] bg-[var(--surface-media)]">
         {/* Video element */}
         <video
           ref={videoRef}
@@ -271,9 +271,9 @@ export default function CameraPreview({
 
         {/* Loading state */}
         {!isReady && !error && (
-          <div className="absolute inset-0 flex items-center justify-center bg-gray-900">
+          <div className="absolute inset-0 flex items-center justify-center bg-[var(--surface-media)]">
             <div className="text-center text-white">
-              <div className="w-12 h-12 border-4 border-white border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+              <div className="w-12 h-12 border-4 border-white border-t-transparent rounded-[var(--radius-pill)] animate-spin mx-auto mb-3"></div>
               <p className="text-sm font-semibold">Starting camera...</p>
             </div>
           </div>
@@ -281,7 +281,7 @@ export default function CameraPreview({
 
         {/* Error state */}
         {error && (
-          <div className="absolute inset-0 flex items-center justify-center bg-gray-900">
+          <div className="absolute inset-0 flex items-center justify-center bg-[var(--surface-media)]">
             <div className="text-center text-white p-6">
               <div className="text-5xl mb-3">⚠️</div>
               <p className="text-sm font-semibold">{error}</p>
@@ -291,16 +291,16 @@ export default function CameraPreview({
 
         {/* Recording indicator */}
         {isRecording && isReady && (
-          <div className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--error)]" aria-hidden />
+          <div className="absolute top-3 right-3 flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-[var(--radius-pill)] bg-[var(--error)]" aria-hidden />
             REC
           </div>
         )}
 
         {/* Camera active indicator */}
         {isReady && !error && (
-          <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden />
+          <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+            <span className="h-1.5 w-1.5 rounded-[var(--radius-pill)] bg-[var(--success)]" aria-hidden />
             Camera active
           </div>
         )}
@@ -349,7 +349,7 @@ function drawFaceResults(
 
 function drawPoseResults(
   ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
+  _canvas: HTMLCanvasElement,
   results: PoseResults
 ) {
   if (results.poseLandmarks) {

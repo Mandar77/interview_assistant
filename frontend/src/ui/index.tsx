@@ -1,16 +1,29 @@
 /**
- * UI primitives — the component library for the redesign.
+ * UI primitives — the component library.
  * Location: frontend/src/ui/index.tsx
  *
  * One cohesive, token-driven set used across every screen. Import as:
  *   import { Button, Card, Input, Badge, EmptyState } from "../ui";
  *
- * Everything references CSS variables (see index.css), so it themes
- * automatically in light & dark with no per-component theme logic.
+ * Everything references the tokens in styles/tokens.css, so both themes work
+ * with no per-component theme logic.
+ *
+ * Three rules hold across every interactive component here:
+ *
+ *  - Transitions name their properties. `transition-[background-color,border-color,color,box-shadow,transform]` animates layout-
+ *    driving properties too, which forces paint and defeats compositing.
+ *  - Press and lift effects are gated behind `@media (hover: hover)`. On a
+ *    touch screen a hover style sticks after the tap, and a press scale fights
+ *    scroll momentum.
+ *  - Disabled is a colour, not an opacity. Fading the amber accent to 45% over
+ *    the dark housing blends it toward olive; the disabled tokens desaturate
+ *    instead.
  */
 
 import {
   forwardRef,
+  useEffect,
+  useRef,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type InputHTMLAttributes,
@@ -18,7 +31,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { cn } from "../lib/utils";
 
 /* ───────────────────────── Button ───────────────────────── */
@@ -33,20 +46,34 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   rightIcon?: ReactNode;
 }
 
-const btnBase =
-  "relative inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap " +
-  "rounded-[var(--radius-sm)] transition-all duration-150 select-none cursor-pointer " +
-  "focus-visible:outline-2 focus-visible:outline-[var(--ring)] focus-visible:outline-offset-2 " +
-  "disabled:opacity-45 disabled:pointer-events-none active:scale-[0.98]";
+const btnBase = cn(
+  "relative inline-flex cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap font-medium",
+  "rounded-[var(--radius-control)]",
+  "transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)]",
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
+  // Disabled uses real colours so the hue does not muddy, and keeps a
+  // not-allowed cursor rather than silently swallowing pointer events.
+  "disabled:cursor-not-allowed disabled:shadow-none",
+  "disabled:border-[var(--disabled-border)] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)]",
+  "press"
+);
 
 const btnVariants: Record<BtnVariant, string> = {
   primary:
-    "bg-[var(--accent)] text-[var(--accent-contrast)] shadow-[var(--shadow-sm)] hover:bg-[var(--accent-hover)] hover:shadow-[var(--shadow-glow)] active:bg-[var(--accent-active)]",
+    "bg-[var(--accent)] text-[var(--accent-contrast)] border border-transparent shadow-[var(--shadow-sm)] " +
+    "hover:bg-[var(--accent-hover)] active:bg-[var(--accent-active)]",
   secondary:
-    "bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] shadow-[var(--shadow-sm)] hover:bg-[var(--surface-3)] hover:border-[var(--border-strong)]",
-  ghost: "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]",
-  subtle: "bg-[var(--accent-soft)] text-[var(--accent)] hover:brightness-110",
-  danger: "bg-[var(--error)] text-white shadow-[var(--shadow-sm)] hover:opacity-90",
+    "bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] shadow-[var(--shadow-sm)] " +
+    "hover:bg-[var(--surface-3)] hover:border-[var(--border-strong)]",
+  ghost:
+    "bg-transparent text-[var(--text-secondary)] border border-transparent " +
+    "hover:bg-[var(--surface-3)] hover:text-[var(--text)]",
+  subtle:
+    "bg-[var(--accent-soft)] text-[var(--accent)] border border-transparent " +
+    "hover:bg-[var(--accent)] hover:text-[var(--accent-contrast)]",
+  danger:
+    "bg-[var(--error)] text-[var(--accent-contrast)] border border-transparent shadow-[var(--shadow-sm)] " +
+    "hover:brightness-110",
 };
 
 const btnSizes: Record<BtnSize, string> = {
@@ -57,9 +84,19 @@ const btnSizes: Record<BtnSize, string> = {
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ variant = "primary", size = "md", loading, leftIcon, rightIcon, className, children, disabled, ...props }, ref) => (
-    <button ref={ref} disabled={disabled || loading} className={cn(btnBase, btnVariants[variant], btnSizes[size], className)} {...props}>
-      {loading && <Loader2 className="animate-spin" size={size === "sm" ? 14 : 16} />}
+  (
+    { variant = "primary", size = "md", loading, leftIcon, rightIcon, className, children, disabled, ...props },
+    ref
+  ) => (
+    <button
+      ref={ref}
+      disabled={disabled || loading}
+      // Tells assistive tech the control is working rather than broken.
+      aria-busy={loading || undefined}
+      className={cn(btnBase, btnVariants[variant], btnSizes[size], className)}
+      {...props}
+    >
+      {loading && <Loader2 className="animate-spin" size={size === "sm" ? 14 : 16} aria-hidden />}
       {!loading && leftIcon}
       {children}
       {!loading && rightIcon}
@@ -77,10 +114,15 @@ export function Card({ interactive, elevated, className, children, ...props }: C
   return (
     <div
       className={cn(
-        "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]",
+        "rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)]",
         elevated ? "shadow-[var(--shadow-md)]" : "shadow-[var(--shadow-sm)]",
         interactive &&
-          "transition-all duration-200 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)] hover:-translate-y-0.5",
+          cn(
+            "transition-[border-color,box-shadow,transform] duration-[var(--dur-base)] ease-[var(--ease-out)]",
+            "hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]",
+            // Lift only where a pointer can actually hover.
+            "[@media(hover:hover)]:hover:-translate-y-0.5"
+          ),
         className
       )}
       {...props}
@@ -90,7 +132,7 @@ export function Card({ interactive, elevated, className, children, ...props }: C
   );
 }
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("px-5 pt-5 pb-3", className)} {...props} />;
+  return <div className={cn("px-5 pb-3 pt-5", className)} {...props} />;
 }
 export function CardBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("px-5 py-4", className)} {...props} />;
@@ -100,11 +142,17 @@ export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEle
 }
 
 /* ───────────────────────── Input / Textarea / Select ───────────────────────── */
-const fieldBase =
-  "w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] " +
-  "text-[var(--text)] placeholder:text-[var(--text-muted)] transition-all duration-150 " +
-  "focus:border-[var(--accent)] focus:bg-[var(--surface)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)] " +
-  "disabled:opacity-50 disabled:cursor-not-allowed";
+const fieldBase = cn(
+  "w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-2)]",
+  "text-[var(--text)] placeholder:text-[var(--text-muted)]",
+  "transition-[border-color,background-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-out)]",
+  "hover:border-[var(--border-strong)]",
+  "focus:border-[var(--accent)] focus:bg-[var(--surface)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]",
+  "disabled:cursor-not-allowed disabled:border-[var(--disabled-border)] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)]",
+  // An invalid field must not rely on colour alone, so callers pair this with
+  // aria-invalid and a visible message.
+  "aria-[invalid=true]:border-[var(--error)]"
+);
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (
@@ -115,14 +163,18 @@ Input.displayName = "Input";
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
   ({ className, ...props }, ref) => (
-    <textarea ref={ref} className={cn(fieldBase, "px-3 py-2.5 text-base resize-y leading-relaxed", className)} {...props} />
+    <textarea
+      ref={ref}
+      className={cn(fieldBase, "resize-y px-3 py-2.5 text-base leading-relaxed", className)}
+      {...props}
+    />
   )
 );
 Textarea.displayName = "Textarea";
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
   ({ className, children, ...props }, ref) => (
-    <select ref={ref} className={cn(fieldBase, "h-9.5 px-3 text-base cursor-pointer", className)} {...props}>
+    <select ref={ref} className={cn(fieldBase, "h-9.5 cursor-pointer px-3 text-base", className)} {...props}>
       {children}
     </select>
   )
@@ -130,7 +182,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 Select.displayName = "Select";
 
 export function Label({ className, ...props }: HTMLAttributes<HTMLLabelElement>) {
-  return <label className={cn("block text-sm font-medium text-[var(--text-secondary)] mb-1.5", className)} {...props} />;
+  return (
+    <label className={cn("mb-1.5 block text-sm font-medium text-[var(--text-secondary)]", className)} {...props} />
+  );
 }
 
 /* ───────────────────────── Badge ───────────────────────── */
@@ -143,10 +197,26 @@ const badgeTones: Record<BadgeTone, string> = {
   error: "bg-[var(--error-soft)] text-[var(--error)] border-transparent",
   info: "bg-[var(--info-soft)] text-[var(--info)] border-transparent",
 };
-export function Badge({ tone = "neutral", className, children, dot }: { tone?: BadgeTone; className?: string; children: ReactNode; dot?: boolean }) {
+export function Badge({
+  tone = "neutral",
+  className,
+  children,
+  dot,
+}: {
+  tone?: BadgeTone;
+  className?: string;
+  children: ReactNode;
+  dot?: boolean;
+}) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium", badgeTones[tone], className)}>
-      {dot && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border px-2.5 py-0.5 text-xs font-medium",
+        badgeTones[tone],
+        className
+      )}
+    >
+      {dot && <span className="h-1.5 w-1.5 rounded-[var(--radius-pill)] bg-current" aria-hidden />}
       {children}
     </span>
   );
@@ -154,14 +224,20 @@ export function Badge({ tone = "neutral", className, children, dot }: { tone?: B
 
 /* ───────────────────────── Spinner / Skeleton ───────────────────────── */
 export function Spinner({ size = 20, className = "" }: { size?: number; className?: string }) {
-  return <Loader2 className={cn("animate-spin text-[var(--accent)]", className)} size={size} />;
+  return <Loader2 className={cn("animate-spin text-[var(--accent)]", className)} size={size} aria-hidden />;
 }
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("skeleton rounded-[var(--radius-sm)]", className)} />;
+  // A skeleton is a visual placeholder; the content that replaces it is what
+  // should be announced, so it is hidden from assistive tech.
+  return <div className={cn("skeleton rounded-[var(--radius-control)]", className)} aria-hidden />;
 }
 export function PageLoader({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 animate-fade-in-fast">
+    <div
+      className="flex min-h-[60vh] flex-col items-center justify-center gap-4 animate-fade-in"
+      role="status"
+      aria-live="polite"
+    >
       <Spinner size={28} />
       <p className="text-sm text-[var(--text-muted)]">{label}</p>
     </div>
@@ -170,17 +246,47 @@ export function PageLoader({ label = "Loading…" }: { label?: string }) {
 
 /* ───────────────────────── EmptyState ───────────────────────── */
 export function EmptyState({
-  icon, title, description, action,
-}: { icon?: ReactNode; title: string; description?: string; action?: ReactNode }) {
+  icon,
+  title,
+  description,
+  action,
+}: {
+  icon?: ReactNode;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--surface-2)] px-8 py-16 text-center animate-fade-in">
+    <div className="flex flex-col items-center justify-center rounded-[var(--radius-panel)] border border-dashed border-[var(--border-strong)] bg-[var(--surface-2)] px-8 py-16 text-center animate-fade-in">
       {icon && (
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-md)] bg-[var(--surface-3)] text-[var(--text-muted)]">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-control)] bg-[var(--surface-3)] text-[var(--text-muted)]">
           {icon}
         </div>
       )}
       <h3 className="text-lg font-semibold text-[var(--text)]">{title}</h3>
-      {description && <p className="mt-1.5 max-w-sm text-sm text-[var(--text-muted)]">{description}</p>}
+      {description && <p className="measure mt-1.5 text-sm text-[var(--text-muted)]">{description}</p>}
+      {action && <div className="mt-6">{action}</div>}
+    </div>
+  );
+}
+
+/* ───────────────────────── ErrorState ───────────────────────── */
+export function ErrorState({
+  title = "Something went wrong",
+  description,
+  action,
+}: {
+  title?: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-center justify-center rounded-[var(--radius-panel)] border border-[var(--error)] bg-[var(--error-soft)] px-8 py-12 text-center"
+    >
+      <h3 className="text-lg font-semibold text-[var(--error)]">{title}</h3>
+      {description && <p className="measure mt-1.5 text-sm text-[var(--text-secondary)]">{description}</p>}
       {action && <div className="mt-6">{action}</div>}
     </div>
   );
@@ -188,31 +294,98 @@ export function EmptyState({
 
 /* ───────────────────────── Modal ───────────────────────── */
 export function Modal({
-  open, onClose, title, children, footer, size = "md",
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  size = "md",
 }: {
-  open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; footer?: ReactNode;
+  open: boolean;
+  onClose: () => void;
+  title?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
   size?: "sm" | "md" | "lg";
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const restoreTo = useRef<HTMLElement | null>(null);
+
+  // Escape closes, focus moves into the panel on open and returns to the
+  // trigger on close, and Tab stays inside. Without this a keyboard user tabs
+  // straight out of an open dialog into the page behind it.
+  useEffect(() => {
+    if (!open) return;
+
+    restoreTo.current = document.activeElement as HTMLElement | null;
+    panelRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+
+      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+        'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      restoreTo.current?.focus?.();
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
   const maxW = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl" }[size];
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in-fast"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in"
       style={{ background: "var(--overlay)", backdropFilter: "blur(2px)" }}
       onClick={onClose}
     >
       <div
-        className={cn("w-full rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-lg)] animate-scale-in", maxW)}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        className={cn(
+          "w-full rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-lg)] animate-scale-in focus:outline-none",
+          maxW
+        )}
         onClick={(e) => e.stopPropagation()}
       >
         {title && (
           <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
             <h2 className="text-lg font-semibold text-[var(--text)]">{title}</h2>
-            <button onClick={onClose} className="rounded-[var(--radius-xs)] p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]">✕</button>
+            <button
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="rounded-[var(--radius-control)] p-1 text-[var(--text-muted)] transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
+            >
+              <X size={16} aria-hidden />
+            </button>
           </div>
         )}
         <div className="px-6 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-3 border-t border-[var(--border)] px-6 py-4">{footer}</div>}
+        {footer && (
+          <div className="flex justify-end gap-3 border-t border-[var(--border)] px-6 py-4">{footer}</div>
+        )}
       </div>
     </div>
   );

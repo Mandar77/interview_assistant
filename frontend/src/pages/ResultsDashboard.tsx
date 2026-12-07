@@ -260,7 +260,7 @@ export default function ResultsDashboard() {
   if (loading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--background)]">
-        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+        <div className="h-9 w-9 animate-spin rounded-[var(--radius-pill)] border-2 border-[var(--accent)] border-t-transparent" />
         <div className="text-center">
           <p className="font-medium text-[var(--text)]">Evaluating your performance…</p>
           <p className="mt-1 text-sm text-[var(--text-muted)]">Grading correctness, language, delivery and code separately</p>
@@ -297,19 +297,19 @@ export default function ResultsDashboard() {
 
       <main className="mx-auto max-w-5xl space-y-6 px-5 py-8 animate-fade-in">
         {evaluationUnavailable && (
-          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--warning-soft)] px-5 py-4">
+          <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--warning-soft)] px-5 py-4">
             <p className="text-sm font-medium text-[var(--warning)]">AI evaluation was unavailable</p>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               We couldn't reach the local evaluation model (Ollama), so no scores were
               generated. Your transcript was still saved. Start Ollama
-              (<code className="rounded bg-[var(--surface-3)] px-1 py-0.5 text-xs">ollama serve</code>)
+              (<code className="rounded-[var(--radius-control)] bg-[var(--surface-3)] px-1 py-0.5 text-xs">ollama serve</code>)
               and run another interview to get a full report.
             </p>
           </div>
         )}
 
         {report.notes.length > 0 && !evaluationUnavailable && (
-          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] px-5 py-3">
+          <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-5 py-3">
             {report.notes.map((n, i) => (
               <p key={i} className="text-sm text-[var(--text-secondary)]">{n}</p>
             ))}
@@ -336,9 +336,9 @@ export default function ResultsDashboard() {
                   {getScoreLabel(technical.score)}
                 </p>
                 {technical.score !== null && (
-                  <div className="mx-auto mt-5 h-2 max-w-md overflow-hidden rounded-full bg-[var(--surface-3)]">
+                  <div className="mx-auto mt-5 h-2 max-w-md overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
                     <div
-                      className="h-full rounded-full transition-all duration-700"
+                      className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-700"
                       style={{ width: `${technical.score}%`, background: getScoreTone(technical.score) }}
                     />
                   </div>
@@ -376,9 +376,9 @@ export default function ResultsDashboard() {
                   </div>
 
                   {engine.score !== null ? (
-                    <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-3)]">
+                    <div className="mb-3 h-1.5 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
                       <div
-                        className="h-full rounded-full transition-all duration-500"
+                        className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500"
                         style={{ width: `${engine.score}%`, background: getScoreTone(engine.score) }}
                       />
                     </div>
@@ -402,7 +402,7 @@ export default function ResultsDashboard() {
                   )}
 
                   {engine.feedback.length > 0 && (
-                    <p className="mt-3 rounded-[var(--radius-md)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-secondary)]">
+                    <p className="mt-3 rounded-[var(--radius-panel)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-secondary)]">
                       {engine.feedback[0]}
                     </p>
                   )}
@@ -446,7 +446,7 @@ export default function ResultsDashboard() {
                       </div>
                     ))}
                   </div>
-                  {c.feedback && <p className="mt-4 rounded-[var(--radius-md)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--text-secondary)]">{c.feedback}</p>}
+                  {c.feedback && <p className="mt-4 rounded-[var(--radius-panel)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--text-secondary)]">{c.feedback}</p>}
                 </Card>
               ))}
             </div>
@@ -461,7 +461,7 @@ export default function ResultsDashboard() {
             </h2>
             <div className="space-y-2">
               {sessionData.questions.filter((q: any) => q.speech_metrics).map((q: any, i: number) => (
-                <div key={i} className="flex flex-wrap gap-x-8 gap-y-1 rounded-[var(--radius-md)] bg-[var(--surface-2)] px-4 py-3 text-sm">
+                <div key={i} className="flex flex-wrap gap-x-8 gap-y-1 rounded-[var(--radius-panel)] bg-[var(--surface-2)] px-4 py-3 text-sm">
                   <span className="text-[var(--text-muted)]">Q{i + 1}</span>
                   <span className="text-[var(--text-secondary)]">WPM <b className="font-mono text-[var(--text)]">{q.speech_metrics?.words_per_minute?.toFixed(0)}</b></span>
                   <span className="text-[var(--text-secondary)]">Fillers <b className="font-mono text-[var(--text)]">{q.speech_metrics?.filler_word_percentage?.toFixed(1)}%</b></span>
@@ -507,7 +507,7 @@ export default function ResultsDashboard() {
             <ol className="space-y-2.5">
               {report.improvement_suggestions.map((s, i) => (
                 <li key={i} className="flex gap-3 text-sm text-[var(--text-secondary)]">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)]">{i + 1}</span>
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)]">{i + 1}</span>
                   {s}
                 </li>
               ))}

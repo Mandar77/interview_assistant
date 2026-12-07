@@ -10,18 +10,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatDuration(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
-
 /**
  * Score helpers. Every score in the app is 0-100 and belongs to exactly one
  * evaluation engine — there is no combined rating to format.
  */
-export const SCORE_MAX = 100;
-
 export function getScoreColor(score: number | null | undefined): string {
   if (score === null || score === undefined) return "text-[var(--text-muted)]";
   if (score >= 75) return "text-[var(--success)]";
@@ -52,9 +44,4 @@ export function getScoreLabel(score: number | null | undefined): string {
 export function formatScore(score: number | null | undefined): string {
   if (score === null || score === undefined || !Number.isFinite(score)) return "—";
   return String(Math.round(score));
-}
-
-export function truncateText(text: string, maxLength: number): string {
-  if (text.length <= maxLength) return text;
-  return text.slice(0, maxLength) + "...";
 }

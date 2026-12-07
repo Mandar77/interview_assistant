@@ -83,7 +83,7 @@ export default function EmployerDashboard() {
               <button
                 key={a.id}
                 onClick={() => navigate(`/employer/assessments/${a.id}`)}
-                className="group flex items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-5 py-4 text-left shadow-[var(--shadow-sm)] transition-all hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
+                className="group flex items-center justify-between rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] px-5 py-4 text-left shadow-[var(--shadow-sm)] transition-[background-color,border-color,color,box-shadow,transform] hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2.5">
@@ -99,7 +99,7 @@ export default function EmployerDashboard() {
                 </div>
                 <ArrowRight
                   size={18}
-                  className="shrink-0 text-[var(--text-muted)] transition-all group-hover:translate-x-0.5 group-hover:text-[var(--accent)]"
+                  className="shrink-0 text-[var(--text-muted)] transition-[background-color,border-color,color,box-shadow,transform] group-hover:translate-x-0.5 group-hover:text-[var(--accent)]"
                 />
               </button>
             );

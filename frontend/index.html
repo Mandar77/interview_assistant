@@ -7,13 +7,13 @@
     <meta name="theme-color" content="#08080a" />
     <title>Interview Assistant</title>
 
-    <!-- Fonts: Inter (UI) + Geist Mono (code/numerals) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!--
+      Fonts are self-hosted via @fontsource and imported from src/index.css.
+      The previous Google Fonts <link> was render-blocking and risked a layout
+      shift as the face swapped in; it also only fetched Inter, so the mono
+      family the tokens asked for was never actually downloaded and every
+      numeric readout fell back to a system font.
+    -->
 
     <!-- No-FOUC: apply theme before first paint -->
     <script>
