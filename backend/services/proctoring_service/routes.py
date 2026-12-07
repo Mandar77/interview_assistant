@@ -66,8 +66,16 @@ async def _owned_attempt(attempt_id: str, user: PublicUser) -> dict:
     if not attempt:
         raise HTTPException(status_code=404, detail="Attempt not found")
     # Candidate owns their attempt; employer of the org may also read it.
-    if user.role == "candidate" and attempt.get("candidate_user_id") not in (user.id, None):
-        if attempt.get("candidate_username") != user.username:
+    #
+    # `None` used to be accepted here alongside user.id, which meant an attempt
+    # whose candidate_user_id was never set matched EVERY candidate -- any
+    # authenticated candidate could read any unowned attempt by guessing its id.
+    # An unset owner is now a denial, not a wildcard.
+    if user.role == "candidate":
+        owner_id = attempt.get("candidate_user_id")
+        owns_by_id = owner_id is not None and owner_id == user.id
+        owns_by_name = attempt.get("candidate_username") == user.username
+        if not (owns_by_id or owns_by_name):
             raise HTTPException(status_code=403, detail="Not your attempt")
     elif user.role in ("employer_admin", "employer_member") and attempt.get("org_id") != user.org_id:
         raise HTTPException(status_code=403, detail="Not your organization's attempt")

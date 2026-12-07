@@ -46,7 +46,12 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: JWT_SECRET_KEY
+      # Was JWT_SECRET_KEY, which the settings field never read -- production
+      # signed every token with the published development default. The field
+      # now accepts both spellings, but the canonical name is this one.
+      - key: JWT_SECRET
+        sync: false
+      - key: ATS_WEBHOOK_SECRET
         sync: false
       - key: SUPABASE_URL
         sync: false

@@ -62,6 +62,29 @@ def check(name, condition, detail=""):
         print(f"  [FAIL] {name} {detail}")
 
 
+def signed_webhook(client, payload: dict):
+    """POST the ATS webhook with a valid HMAC, the way a real sender would.
+
+    The webhook is signed now (services/ats_service/signature.py). The test
+    runs without ATS_WEBHOOK_SECRET set, where the receiver accepts unsigned
+    requests outside production -- but signing here anyway means this test
+    exercises the path production actually uses, instead of only the
+    development escape hatch.
+    """
+    import hashlib, hmac, json, os, time
+
+    secret = os.environ.get("ATS_WEBHOOK_SECRET", "")
+    body = json.dumps(payload).encode()
+    headers = {"content-type": "application/json"}
+    if secret:
+        ts = str(int(time.time()))
+        mac = hmac.new(secret.encode(), digestmod=hashlib.sha256)
+        mac.update(ts.encode()); mac.update(b"."); mac.update(body)
+        headers["x-ats-signature"] = "sha256=" + mac.hexdigest()
+        headers["x-ats-timestamp"] = ts
+    return client.post("/api/v1/ats/webhook", content=body, headers=headers)
+
+
 def auth(token):
     return {"Authorization": f"Bearer {token}"}
 
@@ -167,7 +190,7 @@ def test_e2e_full_platform():
         json={
             "email": "recruiter@acme.com",
             "username": "recruiter1",
-            "password": "password123",
+            "password": "correct-horse-battery-staple",
             "role": "employer_admin",
             "organization_name": "Acme Test Corp",
         },
@@ -184,7 +207,7 @@ def test_e2e_full_platform():
         json={
             "email": "alice@cand.com",
             "username": "alice",
-            "password": "password123",
+            "password": "correct-horse-battery-staple",
             "role": "candidate",
         },
     )
@@ -256,7 +279,7 @@ def test_e2e_full_platform():
         json={
             "email": "other@evil.com",
             "username": "otheradmin",
-            "password": "password123",
+            "password": "correct-horse-battery-staple",
             "role": "employer_admin",
             "organization_name": "Other Corp",
         },
@@ -353,7 +376,7 @@ def test_e2e_templates_scheduler_ats():
         json={
             "email": "tpl@acme.com",
             "username": "tpladmin",
-            "password": "password123",
+            "password": "correct-horse-battery-staple",
             "role": "employer_admin",
             "organization_name": "Template Corp",
         },
@@ -423,31 +446,25 @@ def test_e2e_templates_scheduler_ats():
     check("list slots has 1", len(r.json()) == 1, r.text)
 
     # ATS webhook auto-assigns
-    r = client.post(
-        "/api/v1/ats/webhook",
-        json={
-            "source": "greenhouse",
-            "candidate_email": "bob@cand.com",
-            "candidate_name": "Bob",
-            "assessment_id": aid,
-            "org_id": org_id,
-        },
-    )
+    r = signed_webhook(client, {
+        "source": "greenhouse",
+        "candidate_email": "bob@cand.com",
+        "candidate_name": "Bob",
+        "assessment_id": aid,
+        "org_id": org_id,
+    })
     check("ATS webhook 200", r.status_code == 200, r.text)
     check("ATS created assignment", bool(r.json().get("assignment_id")), r.text)
     check("ATS invite email recorded", r.json()["invite_email"]["status"] in ("logged", "sent"))
 
     # ATS rejects unpublished/unknown assessment
-    r = client.post(
-        "/api/v1/ats/webhook",
-        json={
-            "source": "workday",
-            "candidate_email": "x@y.com",
-            "candidate_name": "X",
-            "assessment_id": "does-not-exist",
-            "org_id": org_id,
-        },
-    )
+    r = signed_webhook(client, {
+        "source": "workday",
+        "candidate_email": "x@y.com",
+        "candidate_name": "X",
+        "assessment_id": "does-not-exist",
+        "org_id": org_id,
+    })
     check("ATS unknown assessment 404", r.status_code == 404, r.text)
 
 
@@ -459,7 +476,7 @@ def test_e2e_authz_guards():
         json={
             "email": "guard@cand.com",
             "username": "guardcand",
-            "password": "password123",
+            "password": "correct-horse-battery-staple",
             "role": "candidate",
         },
     )

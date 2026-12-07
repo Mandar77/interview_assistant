@@ -9,6 +9,7 @@ Includes WebSocket support for real-time speech streaming.
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from utils.rate_limit import RateLimitMiddleware
 from contextlib import asynccontextmanager
 import logging
 import sys
@@ -138,6 +139,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Rate limiting. Registered AFTER CORS so that it runs INSIDE it: Starlette
+# applies middleware in reverse order of registration, so a 429 produced here
+# still passes back out through CORSMiddleware and arrives with the right
+# Access-Control-Allow-Origin header. Registered the other way round, a browser
+# would report a CORS failure instead of the 429 and the limit would look like
+# a bug. See utils/rate_limit.py for the per-path rules.
+app.add_middleware(RateLimitMiddleware)
 
 
 # =============================================================================

@@ -21,6 +21,10 @@ from models.platform_schemas import (
     UserRole,
 )
 from services.auth_service.dependencies import get_current_user
+from services.auth_service.password_policy import (
+    PasswordRejected,
+    validate_password,
+)
 from services.auth_service.security import (
     create_access_token,
     hash_password,
@@ -55,6 +59,14 @@ def _public(user_doc: dict) -> PublicUser:
 async def signup(req: SignupRequest):
     """Register a candidate or employer admin. Employer admins create an org."""
     repo = get_repository()
+
+    # Full policy before any write: length, bcrypt's byte ceiling, and the
+    # breach corpus. Pydantic has already applied the cheap length bounds; this
+    # adds the checks that need code or a network call.
+    try:
+        await validate_password(req.password)
+    except PasswordRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     # Uniqueness checks (email + username).
     if await repo.find(USERS, where={"email": req.email}):

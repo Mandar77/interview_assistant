@@ -59,7 +59,11 @@ class User(BaseModel):
 class SignupRequest(BaseModel):
     email: EmailStr
     username: str = Field(..., min_length=3, max_length=40)
-    password: str = Field(..., min_length=8)
+    # NIST SP 800-63B-4 permits 8 only with a second factor enforced. There
+    # is no MFA here, so the floor is 15. Full policy, including the breach
+    # blocklist and bcrypt's 72-byte ceiling, lives in
+    # services/auth_service/password_policy.py -- this is only the cheap check.
+    password: str = Field(..., min_length=15, max_length=72)
     full_name: Optional[str] = None
     role: UserRole = UserRole.CANDIDATE
     organization_name: Optional[str] = None  # required for employer_admin signup
