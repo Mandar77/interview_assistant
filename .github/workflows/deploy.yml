@@ -93,3 +93,16 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy frontend/dist --project-name=${{ vars.CLOUDFLARE_PROJECT }} --branch=main
+
+      # The most likely failure here is CLOUDFLARE_PROJECT being wrong, and
+      # wrangler's "Project not found" does not say what the right value would
+      # be. A *.pages.dev hostname is not reliably the project name -- Cloudflare
+      # appends a suffix when the subdomain collides -- so guessing costs a run
+      # each time. This prints the actual names instead.
+      - name: On failure, list the real project names
+        if: failure() && steps.creds.outputs.ready == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages project list
