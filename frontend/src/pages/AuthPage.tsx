@@ -97,7 +97,7 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
 
         {/* Form panel */}
         <div className="w-full max-w-md flex-1 animate-scale-in">
-          <div className="rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] p-8 shadow-[var(--shadow-lg)]">
+          <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-8 shadow-[var(--shadow-lg)]">
             <div className="mb-6">
               <h2 className="text-2xl font-semibold tracking-tight text-[var(--text)]">
                 {mode === "login" ? "Welcome back" : "Create your account"}
@@ -119,7 +119,7 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
                     key={opt.r}
                     type="button"
                     onClick={() => setRole(opt.r)}
-                    className={`flex items-center justify-center gap-2 rounded-[var(--radius-sm)] border px-3 py-2.5 text-sm font-medium transition-all ${
+                    className={`flex items-center justify-center gap-2 rounded-[var(--radius-control)] border px-3 py-2.5 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] ${
                       role === opt.r
                         ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
                         : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
@@ -197,7 +197,7 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
               )}
 
               {error && (
-                <p className="rounded-[var(--radius-sm)] bg-[var(--error-soft)] px-3 py-2 text-sm text-[var(--error)]">
+                <p className="rounded-[var(--radius-control)] bg-[var(--error-soft)] px-3 py-2 text-sm text-[var(--error)]">
                   {error}
                 </p>
               )}

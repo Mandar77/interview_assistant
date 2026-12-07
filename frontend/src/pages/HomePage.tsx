@@ -137,7 +137,7 @@ export default function HomePage() {
 
       <main className="relative z-10 mx-auto max-w-6xl px-6 pb-24">
         {/* Hero copy */}
-        <section className="mx-auto max-w-2xl pt-16 text-center animate-slide-up">
+        <section className="mx-auto max-w-2xl pt-16 text-center animate-rise-in">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-[var(--shadow-sm)]">
             <Sparkles size={13} className="text-[var(--accent)]" />
             Multi-modal AI interview coaching
@@ -158,7 +158,7 @@ export default function HomePage() {
           <div className="mx-auto mt-8 max-w-2xl animate-fade-in">
             <button
               onClick={() => navigate("/progress")}
-              className="flex w-full items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5 text-left shadow-[var(--shadow-sm)] transition-all hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
+              className="flex w-full items-center justify-between rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5 text-left shadow-[var(--shadow-sm)] transition-[background-color,border-color,color,box-shadow,transform] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
             >
               <div>
                 <p className="text-sm font-medium text-[var(--text)]">Welcome back, {user.username} 👋</p>
@@ -174,7 +174,7 @@ export default function HomePage() {
         )}
 
         {/* Configurator */}
-        <section className="mx-auto mt-10 max-w-2xl rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] p-7 shadow-[var(--shadow-lg)] animate-scale-in">
+        <section className="mx-auto mt-10 max-w-2xl rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-7 shadow-[var(--shadow-lg)] animate-scale-in">
           <h2 className="text-xl font-semibold tracking-tight text-[var(--text)]">
             Configure your interview
           </h2>
@@ -185,7 +185,7 @@ export default function HomePage() {
           {startError && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3"
+              className="mt-4 flex items-start gap-2.5 rounded-[var(--radius-panel)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3"
             >
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden />
               <div className="min-w-0">
@@ -222,7 +222,7 @@ export default function HomePage() {
                   <button
                     key={t.value}
                     onClick={() => setInterviewType(t.value)}
-                    className={`flex flex-col items-center gap-2 rounded-[var(--radius-md)] border px-3 py-4 transition-all ${
+                    className={`flex flex-col items-center gap-2 rounded-[var(--radius-panel)] border px-3 py-4 transition-[background-color,border-color,color,box-shadow,transform] ${
                       active
                         ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
                         : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
@@ -248,12 +248,12 @@ export default function HomePage() {
               <label className="mb-2 block text-sm font-medium text-[var(--text-secondary)]">
                 Difficulty
               </label>
-              <div className="flex gap-1 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] p-1">
+              <div className="flex gap-1 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] p-1">
                 {["easy", "medium", "hard"].map((level) => (
                   <button
                     key={level}
                     onClick={() => setDifficulty(level)}
-                    className={`flex-1 rounded-[var(--radius-sm)] py-1.5 text-sm font-medium capitalize transition-all ${
+                    className={`flex-1 rounded-[var(--radius-control)] py-1.5 text-sm font-medium capitalize transition-[background-color,border-color,color,box-shadow,transform] ${
                       difficulty === level
                         ? "bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-sm)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -310,9 +310,9 @@ export default function HomePage() {
             return (
               <div
                 key={f.title}
-                className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)] transition-all hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
+                className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)] transition-[background-color,border-color,color,box-shadow,transform] hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)]"
               >
-                <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)]">
+                <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent)]">
                   <Icon size={18} strokeWidth={1.75} />
                 </div>
                 <h3 className="mt-4 text-base font-semibold text-[var(--text)]">{f.title}</h3>

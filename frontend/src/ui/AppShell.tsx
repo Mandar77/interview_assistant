@@ -22,7 +22,7 @@ export interface NavItem {
 export function BrandMark({ size = 24 }: { size?: number }) {
   return (
     <div
-      className="flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-contrast)] font-bold"
+      className="flex items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-contrast)] font-bold"
       style={{ width: size, height: size, fontSize: size * 0.55 }}
     >
       ◆
@@ -69,7 +69,7 @@ export default function AppShell({
                   key={item.to}
                   onClick={() => navigate(item.to)}
                   className={cn(
-                    "flex items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium transition-colors",
+                    "flex items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-1.5 text-sm font-medium transition-colors",
                     active
                       ? "bg-[var(--surface-3)] text-[var(--text)]"
                       : "text-[var(--text-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
@@ -99,7 +99,7 @@ export default function AppShell({
                 </div>
                 <button
                   onClick={logout}
-                  className="rounded-[var(--radius-sm)] px-2.5 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
+                  className="rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
                 >
                   Sign out
                 </button>
@@ -118,7 +118,7 @@ export default function AppShell({
                   key={item.to}
                   onClick={() => navigate(item.to)}
                   className={cn(
-                    "flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium transition-colors",
+                    "flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-1.5 text-sm font-medium transition-colors",
                     active ? "bg-[var(--surface-3)] text-[var(--text)]" : "text-[var(--text-muted)]"
                   )}
                 >

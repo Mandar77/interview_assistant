@@ -243,7 +243,7 @@ export default function CameraPreview({
           📹 Video Feed
         </h3>
         {mediaPipeReady && enableMediaPipe && (
-          <span className="rounded-[var(--radius-xs)] bg-[var(--success-soft)] px-2 py-1 text-xs font-medium text-[var(--success)]">
+          <span className="rounded-[var(--radius-control)] bg-[var(--success-soft)] px-2 py-1 text-xs font-medium text-[var(--success)]">
             🤖 AI Active
           </span>
         )}

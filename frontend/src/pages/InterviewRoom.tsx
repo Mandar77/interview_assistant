@@ -612,7 +612,7 @@ export default function InterviewRoom() {
               {!isOAQuestion && (
                 <div className="flex items-center gap-3">
                   <div className={cn(
-                    "flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-sm",
+                    "flex items-center gap-1.5 rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm",
                     isRecording ? "text-[var(--text)]" : "text-[var(--text-muted)]"
                   )}>
                     {isRecording
@@ -620,7 +620,7 @@ export default function InterviewRoom() {
                       : <MicOff size={14} />}
                     Mic
                   </div>
-                  <div className="flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-sm text-[var(--text-muted)]">
+                  <div className="flex items-center gap-1.5 rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-[var(--text-muted)]">
                     <span
                       className="h-1.5 w-1.5 rounded-full"
                       style={{ background: isConnected ? "var(--success)" : "var(--error)" }}
@@ -632,7 +632,7 @@ export default function InterviewRoom() {
               )}
 
               <div className={cn(
-                "flex items-center gap-2 rounded-[var(--radius-sm)] border px-3 py-1.5 font-mono text-base font-semibold tabular-nums",
+                "flex items-center gap-2 rounded-[var(--radius-control)] border px-3 py-1.5 font-mono text-base font-semibold tabular-nums",
                 timeRemaining < 60
                   ? "border-[var(--error)] text-[var(--error)]"
                   : "border-[var(--border)] text-[var(--text-secondary)]"
@@ -647,7 +647,7 @@ export default function InterviewRoom() {
 
       <div className="pt-24 pb-8 px-6 container mx-auto max-w-[1800px]">
         {currentQuestion?.is_fallback && (
-          <div className="mb-5 flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3">
+          <div className="mb-5 flex items-start gap-2.5 rounded-[var(--radius-panel)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3">
             <AlertTriangle size={15} className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden />
             <div>
               <p className="text-sm font-medium text-[var(--warning)]">Showing a standard practice question</p>
@@ -713,7 +713,7 @@ export default function InterviewRoom() {
                     autoStop={timeUp}
                     disabled={!isConnected || submitting}
                   />
-                  <div className="mt-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                  <div className="mt-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] p-3">
                     <p className="text-sm text-[var(--text-secondary)]">
                       {!answerStartedRef.current 
                         ? "Click 'Start Answer' to begin. Explain your design while drawing."
@@ -728,7 +728,7 @@ export default function InterviewRoom() {
                   <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4">
                     <button
                       onClick={handleAnalyzeDiagram}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
                     >
                       <Search size={15} /> Analyze diagram
                     </button>
@@ -779,7 +779,7 @@ export default function InterviewRoom() {
                     autoStop={timeUp}
                     disabled={!isConnected || submitting}
                   />
-                  <div className="mt-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                  <div className="mt-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] p-3">
                     <p className="text-sm text-[var(--text-secondary)]">
                       {!answerStartedRef.current 
                         ? "Click 'Start Answer' when ready."
@@ -844,7 +844,7 @@ export default function InterviewRoom() {
                   <button
                     onClick={handleEvaluateCode}
                     disabled={!testResults || isRunningCode}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)]"
                   >
                     <Target size={15} /> Evaluate solution
                   </button>
@@ -852,7 +852,7 @@ export default function InterviewRoom() {
                     <button
                       onClick={handleNextQuestion}
                       disabled={submitting}
-                      className="w-full rounded-[var(--radius-sm)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                      className="w-full rounded-[var(--radius-control)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)]"
                     >
                       {submitting ? "Submitting..." : isLastQuestion ? "Submit Interview →" : "Next Question →"}
                     </button>
@@ -873,7 +873,7 @@ export default function InterviewRoom() {
                   return (
                     <div
                       key={idx}
-                      className={`flex items-center gap-3 p-3 rounded-lg transition-all ${
+                      className={`flex items-center gap-3 p-3 rounded-lg transition-[background-color,border-color,color,box-shadow,transform] ${
                         isCurrent
                           ? "border border-[var(--accent)] bg-[var(--accent-soft)]"
                           : "border border-transparent bg-[var(--surface-2)]"
@@ -1032,7 +1032,7 @@ export default function InterviewRoom() {
                   </div>
 
                   {timeUp && (
-                    <div className="mb-6 flex items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--error)] bg-[var(--error-soft)] px-4 py-3">
+                    <div className="mb-6 flex items-center gap-2.5 rounded-[var(--radius-panel)] border border-[var(--error)] bg-[var(--error-soft)] px-4 py-3">
                       <AlertTriangle size={16} className="shrink-0 text-[var(--error)]" aria-hidden />
                       <p className="text-sm font-medium text-[var(--error)]">
                         Time's up — please conclude your answer.
@@ -1065,7 +1065,7 @@ export default function InterviewRoom() {
                 <button
                   onClick={() => navigate("/")}
                   disabled={isRecording || submitting}
-                  className="px-6 py-3 text-[var(--text-muted)] hover:text-[var(--text)] font-medium disabled:opacity-50 transition-colors"
+                  className="px-6 py-3 text-[var(--text-muted)] hover:text-[var(--text)] font-medium disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)] transition-colors"
                 >
                   ← Exit Interview
                 </button>
@@ -1074,7 +1074,7 @@ export default function InterviewRoom() {
                   <button
                     onClick={handleNextQuestion}
                     disabled={isRecording || submitting}
-                    className="px-8 py-4 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-lg font-semibold rounded-xl shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)] transform hover:scale-105 transition-all disabled:opacity-50 disabled:transform-none disabled:cursor-not-allowed"
+                    className="px-8 py-4 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-lg font-semibold rounded-xl shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)] transform hover:scale-105 transition-[background-color,border-color,color,box-shadow,transform] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)] disabled:transform-none disabled:cursor-not-allowed"
                   >
                     {submitting ? (
                       <>

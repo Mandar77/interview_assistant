@@ -96,7 +96,7 @@ function ScoreBar({ label, value }: { label: string; value: number }) {
         <span className="font-mono font-medium text-[var(--text)]">{formatScore(safe)}</span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-3)]">
-        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${safe}%`, background: tone }} />
+        <div className="h-full rounded-full transition-[background-color,border-color,color,box-shadow,transform] duration-500" style={{ width: `${safe}%`, background: tone }} />
       </div>
     </div>
   );
@@ -179,7 +179,7 @@ export default function AnalyticsDashboard() {
       <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-4">
         <div className="bg-grid pointer-events-none fixed inset-0 opacity-50" />
         <Card elevated className="relative w-full max-w-md px-8 py-10 text-center animate-scale-in">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent)]">
             <BarChart3 size={22} />
           </div>
           <h1 className="text-xl font-semibold text-[var(--text)]">Sign in to see your progress</h1>
@@ -201,7 +201,7 @@ export default function AnalyticsDashboard() {
       <header className="sticky top-0 z-40 border-b border-[var(--border)] glass">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5">
           <div className="flex items-center gap-3">
-            <button onClick={() => navigate("/")} className="flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]">
+            <button onClick={() => navigate("/")} className="flex items-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]">
               <ArrowLeft size={16} /> Home
             </button>
             <div className="flex items-center gap-2">
@@ -271,7 +271,7 @@ export default function AnalyticsDashboard() {
                 </h2>
                 <div className="grid gap-3 sm:grid-cols-3">
                   {data.improvement_areas.map((area, i) => (
-                    <div key={area} className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+                    <div key={area} className="flex items-center gap-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
                       <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--warning-soft)] text-sm font-semibold text-[var(--warning)]">{i + 1}</span>
                       <div>
                         <p className="text-sm font-medium text-[var(--text)]">{engineLabel(area)}</p>

@@ -78,8 +78,8 @@ export default function AttemptRunner() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-4">
         <div className="bg-grid pointer-events-none fixed inset-0 opacity-50" />
-        <div className="relative w-full max-w-md rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)] animate-scale-in">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)]">
+        <div className="relative w-full max-w-md rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)] animate-scale-in">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent)]">
             <ShieldCheck size={22} />
           </div>
           <h1 className="text-xl font-semibold text-[var(--text)]">Secure assessment</h1>
@@ -88,7 +88,7 @@ export default function AttemptRunner() {
             copy / paste may be monitored and reported to the employer.
           </p>
           {error && (
-            <p className="mt-4 rounded-[var(--radius-sm)] bg-[var(--error-soft)] px-3 py-2 text-sm text-[var(--error)]">
+            <p className="mt-4 rounded-[var(--radius-control)] bg-[var(--error-soft)] px-3 py-2 text-sm text-[var(--error)]">
               {error}
             </p>
           )}
@@ -107,7 +107,7 @@ export default function AttemptRunner() {
   if (result !== null) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-4">
-        <div className="w-full max-w-md rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)] animate-scale-in">
+        <div className="w-full max-w-md rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)] animate-scale-in">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--success-soft)] text-[var(--success)]">
             <CheckCircle2 size={24} />
           </div>
@@ -170,7 +170,7 @@ export default function AttemptRunner() {
       <main className="relative z-40 mx-auto max-w-3xl px-5 py-8">
         <div className="space-y-5">
           {questions.map((q, idx) => (
-            <div key={q.id} className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-sm)]">
+            <div key={q.id} className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-sm)]">
               <div className="mb-3 flex items-center gap-2">
                 <Badge tone="accent">{q.type}</Badge>
                 <span className="text-xs text-[var(--text-muted)]">Question {idx + 1} of {questions.length}</span>
@@ -184,7 +184,7 @@ export default function AttemptRunner() {
                     return (
                       <label
                         key={o.id}
-                        className={`flex cursor-pointer items-center gap-3 rounded-[var(--radius-sm)] border px-4 py-3 text-sm transition-all ${
+                        className={`flex cursor-pointer items-center gap-3 rounded-[var(--radius-control)] border px-4 py-3 text-sm transition-[background-color,border-color,color,box-shadow,transform] ${
                           selected
                             ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]"
                             : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"

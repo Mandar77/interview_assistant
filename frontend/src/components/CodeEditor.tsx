@@ -89,7 +89,7 @@ export default function CodeEditor({
       <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-2)] px-4 py-2">
         <div className="flex items-center gap-2.5">
           <span className="text-sm font-medium text-[var(--text-secondary)]">Editor</span>
-          <span className="rounded-[var(--radius-xs)] bg-[var(--surface-3)] px-1.5 py-0.5 font-mono text-2xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
+          <span className="rounded-[var(--radius-control)] bg-[var(--surface-3)] px-1.5 py-0.5 font-mono text-2xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
             {language}
           </span>
         </div>
@@ -97,7 +97,7 @@ export default function CodeEditor({
         <div className="flex items-center gap-2">
           <button
             onClick={handleFormat}
-            className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] px-2.5 py-1.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
+            className="inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border)] px-2.5 py-1.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
             title="Format code (Shift+Alt+F)"
           >
             <Wand2 size={14} /> Format
@@ -107,7 +107,7 @@ export default function CodeEditor({
             <button
               onClick={handleRun}
               disabled={isRunning || readOnly}
-              className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] px-3.5 py-1.5 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent)] px-3.5 py-1.5 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)]"
               title="Run code (Ctrl/Cmd+Enter)"
             >
               {isRunning ? (

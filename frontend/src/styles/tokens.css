@@ -72,6 +72,12 @@
   /* Instrument grid: the faint graph-paper backdrop. */
   --grid-line: oklch(0.905 0.008 250 / 0.7);
 
+  /* Disabled is a colour, not an opacity. Fading the accent to 45% over the
+     housing muddies the hue toward olive; these desaturate instead. */
+  --disabled-surface: oklch(0.945 0.006 250);
+  --disabled-text: oklch(0.680 0.010 250);
+  --disabled-border: oklch(0.905 0.008 250);
+
   color-scheme: light;
 }
 
@@ -113,6 +119,10 @@
 
   --grid-line: oklch(0.330 0.012 250 / 0.6);
 
+  --disabled-surface: oklch(0.270 0.008 250);
+  --disabled-text: oklch(0.500 0.010 250);
+  --disabled-border: oklch(0.330 0.012 250);
+
   color-scheme: dark;
 }
 
@@ -143,18 +153,4 @@
   /* Focus ring: one definition, used everywhere. */
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
-}
-
-/* ─────────────────────────────────────────────────────────────────────────
-   4. Compatibility aliases
-   The previous system had five radii; this one has three with a stated rule.
-   77 call sites still use the old names, so they are mapped here and migrated
-   component-by-component in the refactor rather than in one risky sweep.
-   ───────────────────────────────────────────────────────────────────────── */
-:root {
-  --radius-xs: var(--radius-control);
-  --radius-sm: var(--radius-control);
-  --radius-md: var(--radius-panel);
-  --radius-lg: var(--radius-panel);
-  --radius-xl: var(--radius-panel);
 }

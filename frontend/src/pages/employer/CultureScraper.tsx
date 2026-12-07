@@ -37,7 +37,7 @@ export default function CultureScraper() {
   return (
     <AppShell nav={EMPLOYER_NAV} title="Culture Scraper" maxWidth="max-w-3xl">
       <div className="mb-6 flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)]">
+        <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent)]">
           <Sparkles size={18} />
         </div>
         <div>
@@ -67,14 +67,14 @@ export default function CultureScraper() {
           </div>
 
           {result && (
-            <div className="mt-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--success-soft)] px-4 py-3 text-sm text-[var(--success)]">
+            <div className="mt-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--success-soft)] px-4 py-3 text-sm text-[var(--success)]">
               Indexed {result.chunks_indexed} chunks from {result.sources_crawled.length} page(s).{" "}
               {result.embedded ? "Semantic embeddings built." : "Keyword index (embeddings offline)."}
             </div>
           )}
 
           {summary && summary.chunk_count > 0 && (
-            <div className="mt-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+            <div className="mt-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
               <div className="mb-1.5 flex items-center gap-2">
                 <Badge tone="accent">{summary.chunk_count} chunks indexed</Badge>
                 {summary.embedded && <Badge tone="success">embedded</Badge>}
