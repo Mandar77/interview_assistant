@@ -3,9 +3,12 @@
 > **Status of the original 12-week roadmap (Phases 1–8): ✅ COMPLETE & VERIFIED.**
 > All 6 backend microservices (question, speech, evaluation, feedback, code-execution, vision),
 > the full multi-modal React frontend (MediaPipe body language, Monaco code editor, diagram
-> canvas, screen capture), the AWS CDK infra (EC2 + Ollama + S3 + CloudFront), and the
-> end-to-end test suite (5 suites passing) are all in place. The README/PROGRESS_ANALYSIS.md
-> were stale; this document supersedes them for forward planning.
+> canvas, screen capture), and the end-to-end test suite are all in place.
+>
+> The AWS CDK infra this document originally listed (EC2 + Ollama + S3 + CloudFront) **no
+> longer exists** — the account it targeted was closed and the stack was deleted. The project
+> now deploys to Render + Cloudflare Pages; see [DEPLOYMENT.md](DEPLOYMENT.md). Everything
+> below that assumes AWS has been rewritten accordingly.
 
 This roadmap turns the single-user **mock-interview coaching tool** into a two-sided
 **hiring assessment platform** with an employer side ("Assessment Studio") and a candidate
@@ -155,8 +158,13 @@ decision → auto-email, and schedule a live round, all within the platform.
 
 ## Phase 14 — Hardening, Analytics & Deployment
 
-- Extend the AWS CDK stack: Supabase/RDS Postgres, S3 for recordings/screenshots/logs, optional
-  Docker-on-EC2 code-execution sandbox.
+- **Real persistence.** `db/repository.py` only implements `JsonRepository`;
+  `db/sql_repository.py` has never been written, so `STORAGE_BACKEND=sql` silently falls back
+  to JSON files on Render's ephemeral disk and platform data does not survive a redeploy.
+  Writing `SqlRepository` against Supabase Postgres is the single highest-value item here.
+- Object storage for recordings/screenshots/logs (Cloudflare R2 — no card required, unlike S3).
+- A code-execution sandbox: the hosted tier runs with `EXEC_PROVIDER=disabled`, so OA coding
+  questions are hidden. Judge0 self-hosted covers the owned tier.
 - Employer analytics: funnel, per-assessment pass rates, flag frequency, score distributions
   (extends existing `AnalyticsDashboard`).
 - Security review, rate limiting, audit logging, data-retention controls.
@@ -168,10 +176,10 @@ decision → auto-email, and schedule a live round, all within the platform.
 
 | Concern | Choice |
 |---|---|
-| Employer/Candidate UI | React + Tailwind + ShadCN (existing frontend) |
-| Backend | FastAPI (existing) — Lambda container / EC2 free tier |
-| Recordings/screenshots/logs | S3 free tier |
-| Relational DB | Supabase Postgres free tier (SQLAlchemy + asyncpg) |
+| Employer/Candidate UI | React + Tailwind + in-repo `src/ui` primitives (ShadCN/Radix were removed as dead code) |
+| Backend | FastAPI (existing) — Render free tier, no card |
+| Recordings/screenshots/logs | Cloudflare R2 free tier (S3 requires a card) |
+| Relational DB | Supabase Postgres free tier — **not yet wired**, see Phase 14 |
 | Vectors (culture) | FAISS (local) / Supabase pgvector |
 | Code execution | Judge0 in Docker sandbox (already integrated) |
 | LLM / embeddings | Ollama local (existing) |
