@@ -94,7 +94,7 @@ export default function AppShell({
                     {user.role.replace("_", " ")}
                   </p>
                 </div>
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-sm font-semibold text-[var(--accent)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-sm font-semibold text-[var(--accent)]">
                   {(user.username[0] || "?").toUpperCase()}
                 </div>
                 <button

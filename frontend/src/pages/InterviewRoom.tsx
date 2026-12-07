@@ -583,8 +583,8 @@ export default function InterviewRoom() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-[var(--background)]">
-        <div className="bg-[var(--surface)] rounded-2xl shadow-[var(--shadow-lg)] p-8 max-w-md text-center">
-          <div className="w-16 h-16 border-4 border-[var(--accent)] border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+        <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-lg)] p-8 max-w-md text-center">
+          <div className="w-16 h-16 border-4 border-[var(--accent)] border-t-transparent rounded-[var(--radius-pill)] animate-spin mx-auto mb-4"></div>
           <p className="text-xl font-semibold text-[var(--text)] mb-2">Generating Questions...</p>
           <p className="text-sm text-[var(--text-muted)]">Analyzing job description with AI</p>
         </div>
@@ -603,7 +603,7 @@ export default function InterviewRoom() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <h1 className="text-xl font-bold text-[var(--text)]">Interview Assistant</h1>
-              <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent)] rounded-full text-sm font-semibold">
+              <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent)] rounded-[var(--radius-pill)] text-sm font-semibold">
                 Question {currentQuestionIndex + 1} of {questions.length}
               </span>
             </div>
@@ -622,7 +622,7 @@ export default function InterviewRoom() {
                   </div>
                   <div className="flex items-center gap-1.5 rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-[var(--text-muted)]">
                     <span
-                      className="h-1.5 w-1.5 rounded-full"
+                      className="h-1.5 w-1.5 rounded-[var(--radius-pill)]"
                       style={{ background: isConnected ? "var(--success)" : "var(--error)" }}
                       aria-hidden
                     />
@@ -686,7 +686,7 @@ export default function InterviewRoom() {
                 />
 
                 {diagramAnalysis && (
-                  <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4">
+                  <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4">
                     <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--text)]"><ScanLine size={14} className="text-[var(--text-muted)]" aria-hidden /> Diagram analysis</h4>
                     <div className="space-y-2 text-sm">
                       <div className="flex justify-between items-center">
@@ -704,7 +704,7 @@ export default function InterviewRoom() {
                   </div>
                 )}
 
-                <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-md)] p-4">
+                <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-md)] p-4">
                   <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-[var(--text)]"><Mic size={15} className="text-[var(--text-muted)]" aria-hidden /> Recording controls</h3>
                   <AudioRecorder
                     onStart={handleStartAnswer}
@@ -725,7 +725,7 @@ export default function InterviewRoom() {
                 </div>
 
                 {diagramCaptures.length > 0 && (
-                  <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4">
+                  <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4">
                     <button
                       onClick={handleAnalyzeDiagram}
                       className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] transition-colors hover:bg-[var(--accent-hover)]"
@@ -747,7 +747,7 @@ export default function InterviewRoom() {
                 />
 
                 {SHOW_LIVE_METRICS && currentMetrics && isRecording && (
-                  <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4 border-2 border-[var(--border)]">
+                  <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4 border-2 border-[var(--border)]">
                     <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--text)]"><LayoutGrid size={14} className="text-[var(--text-muted)]" aria-hidden /> Live metrics</h4>
                     <div className="space-y-2 text-sm">
                       <div className="flex justify-between items-center">
@@ -770,7 +770,7 @@ export default function InterviewRoom() {
                   </div>
                 )}
 
-                <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-md)] p-4">
+                <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-md)] p-4">
                   <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-[var(--text)]"><Mic size={15} className="text-[var(--text-muted)]" aria-hidden /> Recording controls</h3>
                   <AudioRecorder
                     onStart={handleStartAnswer}
@@ -795,7 +795,7 @@ export default function InterviewRoom() {
                 <TestResults results={testResults} loading={isRunningCode} />
 
                 {codeEvaluation && (
-                  <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4">
+                  <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4">
                     <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--text)]"><Target size={14} className="text-[var(--text-muted)]" aria-hidden /> Code evaluation</h4>
                     <div className="space-y-2 text-sm">
                       <div className="flex justify-between items-center">
@@ -824,7 +824,7 @@ export default function InterviewRoom() {
                 )}
 
                 {availableLanguages.length > 0 && (
-                  <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4">
+                  <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4">
                     <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--text)]"><Code2 size={14} className="text-[var(--text-muted)]" aria-hidden /> Language</h4>
                     <Select
                       aria-label="Programming language"
@@ -840,7 +840,7 @@ export default function InterviewRoom() {
                   </div>
                 )}
 
-                <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-sm)] p-4 space-y-2">
+                <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4 space-y-2">
                   <button
                     onClick={handleEvaluateCode}
                     disabled={!testResults || isRunningCode}
@@ -862,7 +862,7 @@ export default function InterviewRoom() {
             )}
 
             {/* Progress */}
-            <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-md)] p-4">
+            <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-md)] p-4">
               <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-[var(--text)]"><ListChecks size={15} className="text-[var(--text-muted)]" aria-hidden /> Progress</h3>
               <div className="space-y-2">
                 {questions.map((q, idx) => {
@@ -873,13 +873,13 @@ export default function InterviewRoom() {
                   return (
                     <div
                       key={idx}
-                      className={`flex items-center gap-3 p-3 rounded-lg transition-[background-color,border-color,color,box-shadow,transform] ${
+                      className={`flex items-center gap-3 p-3 rounded-[var(--radius-control)] transition-[background-color,border-color,color,box-shadow,transform] ${
                         isCurrent
                           ? "border border-[var(--accent)] bg-[var(--accent-soft)]"
                           : "border border-transparent bg-[var(--surface-2)]"
                       }`}
                     >
-                      <div className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                      <div className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-[var(--radius-pill)] text-xs font-semibold ${
                         isComplete
                           ? "bg-[var(--success-soft)] text-[var(--success)]"
                           : isCurrent
@@ -912,15 +912,15 @@ export default function InterviewRoom() {
             "",
             isOAQuestion ? "col-span-7" : isSystemDesignQuestion ? "col-span-8" : "col-span-8"
           )}>
-            <div className="bg-[var(--surface)] rounded-xl shadow-[var(--shadow-md)] overflow-hidden" style={{ minHeight: '600px' }}>
+            <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-md)] overflow-hidden" style={{ minHeight: '600px' }}>
               {isOAQuestion ? (
                 <div className="flex flex-col">
                   <div className="p-6 border-b border-[var(--border)]">
                     <div className="flex items-center gap-2 mb-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent)]">
+                      <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent)]">
                         <Code2 size={13} aria-hidden /> Coding challenge
                       </span>
-                      <span className={`rounded-full px-2.5 py-1 text-sm font-medium capitalize ${
+                      <span className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-sm font-medium capitalize ${
                         currentQuestion.difficulty === "easy" ? "bg-[var(--success-soft)] text-[var(--success)]" :
                         currentQuestion.difficulty === "hard" ? "bg-[var(--error-soft)] text-[var(--error)]" :
                         "bg-[var(--warning-soft)] text-[var(--warning)]"
@@ -935,7 +935,7 @@ export default function InterviewRoom() {
                         onClick={() => setStatementCollapsed((collapsed) => !collapsed)}
                         aria-expanded={!statementCollapsed}
                         title={statementCollapsed ? "Show the full problem statement" : "Collapse the problem statement"}
-                        className="ml-auto px-3 py-1 rounded-full text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] transition-colors"
+                        className="ml-auto px-3 py-1 rounded-[var(--radius-pill)] text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text)] hover:bg-[var(--surface-3)] transition-colors"
                       >
                         {statementCollapsed ? "⌄ Expand problem" : "⌃ Collapse problem"}
                       </button>
@@ -965,10 +965,10 @@ export default function InterviewRoom() {
                 <div className="h-full flex flex-col">
                   <div className="p-6 border-b border-[var(--border)]">
                     <div className="flex items-center gap-2 mb-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent)]">
+                      <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent)]">
                         <Network size={13} aria-hidden /> System design
                       </span>
-                      <span className={`rounded-full px-2.5 py-1 text-sm font-medium capitalize ${
+                      <span className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-sm font-medium capitalize ${
                         currentQuestion.difficulty === "easy" ? "bg-[var(--success-soft)] text-[var(--success)]" :
                         currentQuestion.difficulty === "hard" ? "bg-[var(--error-soft)] text-[var(--error)]" :
                         "bg-[var(--warning-soft)] text-[var(--warning)]"
@@ -994,10 +994,10 @@ export default function InterviewRoom() {
                 <div className="p-8">
                   <div className="mb-6">
                     <div className="flex items-center gap-2 mb-4">
-                      <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent)] rounded-full text-sm font-semibold capitalize">
+                      <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent)] rounded-[var(--radius-pill)] text-sm font-semibold capitalize">
                         {currentQuestion.interview_type}
                       </span>
-                      <span className={`rounded-full px-2.5 py-1 text-sm font-medium capitalize ${
+                      <span className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-sm font-medium capitalize ${
                         currentQuestion.difficulty === "easy" ? "bg-[var(--success-soft)] text-[var(--success)]" :
                         currentQuestion.difficulty === "hard" ? "bg-[var(--error-soft)] text-[var(--error)]" :
                         "bg-[var(--warning-soft)] text-[var(--warning)]"
@@ -1014,7 +1014,7 @@ export default function InterviewRoom() {
                         {currentQuestion.skill_tags.map((tag, i) => (
                           <span
                             key={i}
-                            className="px-3 py-1 bg-[var(--surface-3)] text-[var(--text)] rounded-lg text-xs font-semibold"
+                            className="px-3 py-1 bg-[var(--surface-3)] text-[var(--text)] rounded-[var(--radius-control)] text-xs font-semibold"
                           >
                             {tag}
                           </span>
@@ -1039,14 +1039,14 @@ export default function InterviewRoom() {
                   )}
 
                   {currentQuestion.evaluation_criteria && currentQuestion.evaluation_criteria.length > 0 && (
-                    <div className="p-4 bg-[var(--accent-soft)] rounded-xl border border-[var(--border)]">
+                    <div className="p-4 bg-[var(--accent-soft)] rounded-[var(--radius-panel)] border border-[var(--border)]">
                       <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
                         <Lightbulb size={14} className="text-[var(--text-muted)]" aria-hidden /> Evaluation focus
                       </p>
                       <ul className="text-sm text-[var(--accent)] space-y-1">
                         {currentQuestion.evaluation_criteria.map((criterion: string, i: number) => (
                           <li key={i} className="flex items-center gap-2">
-                            <div className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></div>
+                            <div className="w-1.5 h-1.5 rounded-[var(--radius-pill)] bg-[var(--accent)]"></div>
                             {criterion.replace(/_/g, " ")}
                           </li>
                         ))}
@@ -1072,11 +1072,11 @@ export default function InterviewRoom() {
                   <button
                     onClick={handleNextQuestion}
                     disabled={isRecording || submitting}
-                    className="px-8 py-4 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-lg font-semibold rounded-xl shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)] transform hover:scale-105 transition-[background-color,border-color,color,box-shadow,transform] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)] disabled:transform-none disabled:cursor-not-allowed"
+                    className="px-8 py-4 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-lg font-semibold rounded-[var(--radius-control)] shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)] transform hover:scale-105 transition-[background-color,border-color,color,box-shadow,transform] disabled:bg-[var(--disabled-surface)] disabled:text-[var(--disabled-text)] disabled:transform-none disabled:cursor-not-allowed"
                   >
                     {submitting ? (
                       <>
-                        <span className="inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></span>
+                        <span className="inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-[var(--radius-pill)] animate-spin mr-2"></span>
                         Evaluating...
                       </>
                     ) : isLastQuestion ? (

@@ -95,8 +95,8 @@ function ScoreBar({ label, value }: { label: string; value: number }) {
         <span className="text-[var(--text-secondary)]">{label}</span>
         <span className="font-mono font-medium text-[var(--text)]">{formatScore(safe)}</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-3)]">
-        <div className="h-full rounded-full transition-[background-color,border-color,color,box-shadow,transform] duration-500" style={{ width: `${safe}%`, background: tone }} />
+      <div className="h-1.5 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
+        <div className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500" style={{ width: `${safe}%`, background: tone }} />
       </div>
     </div>
   );
@@ -272,7 +272,7 @@ export default function AnalyticsDashboard() {
                 <div className="grid gap-3 sm:grid-cols-3">
                   {data.improvement_areas.map((area, i) => (
                     <div key={area} className="flex items-center gap-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--warning-soft)] text-sm font-semibold text-[var(--warning)]">{i + 1}</span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--warning-soft)] text-sm font-semibold text-[var(--warning)]">{i + 1}</span>
                       <div>
                         <p className="text-sm font-medium text-[var(--text)]">{engineLabel(area)}</p>
                         <p className="text-xs text-[var(--text-muted)]">{formatScore(data.engine_breakdown[area])}/100</p>

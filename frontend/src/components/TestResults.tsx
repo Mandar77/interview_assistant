@@ -70,7 +70,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
     return (
       <Shell>
         <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+          <div className="h-7 w-7 animate-spin rounded-[var(--radius-pill)] border-2 border-[var(--accent)] border-t-transparent" />
           <p className="text-sm font-medium text-[var(--text-secondary)]">Running tests…</p>
         </div>
       </Shell>
@@ -98,7 +98,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
         <div className="mb-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span
-              className="inline-block h-1.5 w-1.5 rounded-full"
+              className="inline-block h-1.5 w-1.5 rounded-[var(--radius-pill)]"
               style={{ background: headerTone }}
               aria-hidden
             />
@@ -111,9 +111,9 @@ export default function TestResults({ results, loading }: TestResultsProps) {
         </div>
 
         {/* Pass-rate rail: one thin bar instead of a coloured background */}
-        <div className="mb-3 h-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
+        <div className="mb-3 h-1 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
           <div
-            className="h-full rounded-full transition-[background-color,border-color,color,box-shadow,transform] duration-500"
+            className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500"
             style={{ width: `${Math.max(0, Math.min(100, results.pass_rate))}%`, background: headerTone }}
           />
         </div>

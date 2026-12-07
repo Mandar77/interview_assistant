@@ -27,7 +27,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
       return (
         <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-6">
           <div className="w-full max-w-md rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)]">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--error-soft)] text-[var(--error)] text-xl">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--error-soft)] text-[var(--error)] text-xl">
               !
             </div>
             <h1 className="text-lg font-semibold text-[var(--text)]">

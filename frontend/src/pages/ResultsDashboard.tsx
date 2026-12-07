@@ -260,7 +260,7 @@ export default function ResultsDashboard() {
   if (loading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--background)]">
-        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+        <div className="h-9 w-9 animate-spin rounded-[var(--radius-pill)] border-2 border-[var(--accent)] border-t-transparent" />
         <div className="text-center">
           <p className="font-medium text-[var(--text)]">Evaluating your performance…</p>
           <p className="mt-1 text-sm text-[var(--text-muted)]">Grading correctness, language, delivery and code separately</p>
@@ -336,9 +336,9 @@ export default function ResultsDashboard() {
                   {getScoreLabel(technical.score)}
                 </p>
                 {technical.score !== null && (
-                  <div className="mx-auto mt-5 h-2 max-w-md overflow-hidden rounded-full bg-[var(--surface-3)]">
+                  <div className="mx-auto mt-5 h-2 max-w-md overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
                     <div
-                      className="h-full rounded-full transition-[background-color,border-color,color,box-shadow,transform] duration-700"
+                      className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-700"
                       style={{ width: `${technical.score}%`, background: getScoreTone(technical.score) }}
                     />
                   </div>
@@ -376,9 +376,9 @@ export default function ResultsDashboard() {
                   </div>
 
                   {engine.score !== null ? (
-                    <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-3)]">
+                    <div className="mb-3 h-1.5 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
                       <div
-                        className="h-full rounded-full transition-[background-color,border-color,color,box-shadow,transform] duration-500"
+                        className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500"
                         style={{ width: `${engine.score}%`, background: getScoreTone(engine.score) }}
                       />
                     </div>
@@ -507,7 +507,7 @@ export default function ResultsDashboard() {
             <ol className="space-y-2.5">
               {report.improvement_suggestions.map((s, i) => (
                 <li key={i} className="flex gap-3 text-sm text-[var(--text-secondary)]">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)]">{i + 1}</span>
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)]">{i + 1}</span>
                   {s}
                 </li>
               ))}

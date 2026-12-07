@@ -86,7 +86,7 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
               "Recruiter decision panel with auto-comms",
             ].map((f) => (
               <li key={f} className="flex items-center gap-3 text-sm text-[var(--text-secondary)]">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs">
+                <span className="flex h-5 w-5 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-[var(--accent)] text-xs">
                   ✓
                 </span>
                 {f}

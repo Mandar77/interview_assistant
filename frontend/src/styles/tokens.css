@@ -35,6 +35,12 @@
   --surface-3: oklch(0.945 0.006 250);
   --overlay: oklch(0.165 0.012 250 / 0.5);
 
+  /* Backdrop behind video and camera frames. Deliberately NOT themed: a webcam
+     feed letterboxed against white glares, and every video player on the
+     platform the user already knows mattes to near-black. Defined once here
+     rather than redefined under [data-theme] below. */
+  --surface-media: oklch(0.165 0.012 250);
+
   /* Rules. border is decorative; border-strong carries meaning, so it clears
      the 3:1 UI-boundary bar (measured 3.23:1 on white). */
   --border: oklch(0.905 0.008 250);

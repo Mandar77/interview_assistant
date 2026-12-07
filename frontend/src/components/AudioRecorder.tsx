@@ -167,7 +167,7 @@ export default function AudioRecorder({
 
       {recording && (
         <div className="flex items-center justify-center gap-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--error)]" aria-hidden />
+          <span className="h-1.5 w-1.5 rounded-[var(--radius-pill)] bg-[var(--error)]" aria-hidden />
           <span className="text-sm text-[var(--text-secondary)]">Recording in progress</span>
         </div>
       )}

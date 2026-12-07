@@ -20,7 +20,7 @@ export default function ProtectedRoute({
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+        <div className="h-10 w-10 animate-spin rounded-[var(--radius-pill)] border-4 border-[var(--accent)] border-t-transparent" />
       </div>
     );
   }

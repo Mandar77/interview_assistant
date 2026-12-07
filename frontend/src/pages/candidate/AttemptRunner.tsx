@@ -108,7 +108,7 @@ export default function AttemptRunner() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-4">
         <div className="w-full max-w-md rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)] animate-scale-in">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--success-soft)] text-[var(--success)]">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--success-soft)] text-[var(--success)]">
             <CheckCircle2 size={24} />
           </div>
           <h1 className="text-xl font-semibold text-[var(--text)]">Submitted</h1>
