@@ -1,0 +1,160 @@
+/*
+  Design System — Interview Assistant
+  Location: frontend/src/styles/tokens.css
+
+  Direction: "Measurement Instrument".
+  The product measures someone's performance, so the interface reads like
+  professional measurement equipment rather than a marketing page: a cool
+  near-black housing, hairline rules instead of soft shadows, one signal-amber
+  accent, and numerals set in mono so they line up and can be compared.
+
+  Every colour is OKLCH. Lightness is perceptually even, so a ramp step looks
+  like a step rather than jumping around as hex ramps do, and the neutrals are
+  tinted toward hue 250 so surfaces read as housing rather than default grey.
+
+  CONTRAST IS MEASURED, NOT ASSUMED. Each value below carries its computed WCAG
+  ratio. Three candidates were rejected during this pass: the first light accent
+  (3.56:1, under AA), several colours that fell outside sRGB and would have
+  silently clamped to something other than what the token said, and a
+  border-strong at 2.12:1 against the 3:1 UI-boundary target.
+
+  Token layers:
+    :root          -> LIGHT theme values
+    .dark          -> DARK theme overrides (dark is the primary mode)
+    @theme inline  -> maps tokens onto Tailwind utilities
+*/
+
+/* ─────────────────────────────────────────────────────────────────────────
+   1. Semantic tokens — LIGHT
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  /* Surfaces, low → high elevation. Tinted cool (hue 250), never pure grey. */
+  --background: oklch(0.985 0.003 250);
+  --surface: oklch(1 0 250);
+  --surface-2: oklch(0.975 0.004 250);
+  --surface-3: oklch(0.945 0.006 250);
+  --overlay: oklch(0.165 0.012 250 / 0.5);
+
+  /* Rules. border is decorative; border-strong carries meaning, so it clears
+     the 3:1 UI-boundary bar (measured 3.23:1 on white). */
+  --border: oklch(0.905 0.008 250);
+  --border-strong: oklch(0.650 0.012 250);
+  --ring: oklch(0.570 0.120 75 / 0.55);
+
+  /* Text — all measured against --surface */
+  --text: oklch(0.225 0.015 250);            /* 17.09:1 */
+  --text-secondary: oklch(0.400 0.014 250);  /*  9.20:1 */
+  --text-muted: oklch(0.545 0.012 250);      /*  4.95:1 */
+  --text-disabled: oklch(0.680 0.010 250);   /*  2.88:1 — disabled is exempt */
+  --text-inverse: oklch(0.985 0.003 250);
+
+  /* Signal amber. Amber is intrinsically light, so the light theme drops to a
+     deep ochre to clear AA on white — the first attempt failed at 3.56:1. */
+  --accent: oklch(0.570 0.120 75);           /*  4.56:1 */
+  --accent-hover: oklch(0.535 0.110 75);     /*  5.27:1 */
+  --accent-active: oklch(0.500 0.105 75);    /*  6.11:1 */
+  --accent-soft: oklch(0.570 0.120 75 / 0.10);
+  --accent-contrast: oklch(1 0 250);
+  --link: oklch(0.535 0.110 75);
+
+  /* Status. Hues sit away from the accent so "amber" never reads as a warning. */
+  --success: oklch(0.520 0.140 150); --success-soft: oklch(0.520 0.140 150 / 0.10);
+  --warning: oklch(0.560 0.130 60);  --warning-soft: oklch(0.560 0.130 60 / 0.10);
+  --error:   oklch(0.520 0.180 25);  --error-soft:   oklch(0.520 0.180 25 / 0.10);
+  --info:    oklch(0.565 0.075 240); --info-soft:    oklch(0.565 0.075 240 / 0.10);
+
+  /* Elevation: hairlines do the work. Shadows stay low-opacity and tinted to
+     the background, never the generic black blur. */
+  --shadow-sm: 0 1px 2px oklch(0.225 0.015 250 / 0.06);
+  --shadow-md: 0 4px 12px -2px oklch(0.225 0.015 250 / 0.10), 0 2px 4px -2px oklch(0.225 0.015 250 / 0.06);
+  --shadow-lg: 0 12px 32px -8px oklch(0.225 0.015 250 / 0.16), 0 4px 8px -4px oklch(0.225 0.015 250 / 0.08);
+
+  /* Instrument grid: the faint graph-paper backdrop. */
+  --grid-line: oklch(0.905 0.008 250 / 0.7);
+
+  color-scheme: light;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   2. Semantic tokens — DARK (primary mode)
+   ───────────────────────────────────────────────────────────────────────── */
+.dark {
+  --background: oklch(0.165 0.012 250);
+  --surface: oklch(0.205 0.012 250);
+  --surface-2: oklch(0.245 0.012 250);
+  --surface-3: oklch(0.295 0.012 250);
+  --overlay: oklch(0.12 0.01 250 / 0.65);
+
+  --border: oklch(0.330 0.012 250);
+  --border-strong: oklch(0.505 0.012 250);   /* 3.05:1 vs surface */
+  --ring: oklch(0.780 0.150 75 / 0.55);
+
+  --text: oklch(0.965 0.004 250);            /* 16.18:1 */
+  --text-secondary: oklch(0.800 0.008 250);  /*  9.59:1 */
+  --text-muted: oklch(0.655 0.010 250);      /*  5.65:1 */
+  --text-disabled: oklch(0.500 0.010 250);   /*  2.99:1 — disabled is exempt */
+  --text-inverse: oklch(0.165 0.012 250);
+
+  --accent: oklch(0.780 0.150 75);           /*  8.76:1 */
+  --accent-hover: oklch(0.830 0.140 75);     /* 10.41:1 — chroma trimmed to stay in sRGB */
+  --accent-active: oklch(0.720 0.145 75);    /*  7.06:1 */
+  --accent-soft: oklch(0.780 0.150 75 / 0.14);
+  --accent-contrast: oklch(0.165 0.012 250);
+  --link: oklch(0.830 0.140 75);
+
+  --success: oklch(0.740 0.150 150); --success-soft: oklch(0.740 0.150 150 / 0.14);
+  --warning: oklch(0.800 0.140 60);  --warning-soft: oklch(0.800 0.140 60 / 0.14);
+  --error:   oklch(0.690 0.170 25);  --error-soft:   oklch(0.690 0.170 25 / 0.14);
+  --info:    oklch(0.740 0.120 240); --info-soft:    oklch(0.740 0.120 240 / 0.14);
+
+  --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.5);
+  --shadow-md: 0 4px 14px -2px oklch(0 0 0 / 0.55), 0 2px 4px -2px oklch(0 0 0 / 0.45);
+  --shadow-lg: 0 16px 40px -10px oklch(0 0 0 / 0.7), 0 4px 10px -4px oklch(0 0 0 / 0.55);
+
+  --grid-line: oklch(0.330 0.012 250 / 0.6);
+
+  color-scheme: dark;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   3. Scales that do not change between themes
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  /* Radii — three values, one rule each. Controls are nearly square so the UI
+     reads as instrumentation; only pills are fully round. */
+  --radius-control: 4px;   /* buttons, inputs, chips */
+  --radius-panel: 10px;    /* cards, dialogs, wells */
+  --radius-pill: 999px;    /* badges, avatars, toggles */
+
+  /* Motion. Durations are deliberately short: this is a tool, used repeatedly.
+     Enter/exit use ease-out; on-screen movement uses ease-in-out; ease-in is
+     never used on UI. Exits run ~25% faster than enters. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --dur-instant: 100ms;  /* press feedback */
+  --dur-fast: 150ms;     /* hover, focus */
+  --dur-base: 200ms;     /* the default */
+  --dur-slow: 300ms;     /* the UI ceiling */
+  --dur-modal: 400ms;    /* modals, drawers, sheets only */
+  --stagger: 50ms;       /* page-load reveal step */
+
+  /* Focus ring: one definition, used everywhere. */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   4. Compatibility aliases
+   The previous system had five radii; this one has three with a stated rule.
+   77 call sites still use the old names, so they are mapped here and migrated
+   component-by-component in the refactor rather than in one risky sweep.
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  --radius-xs: var(--radius-control);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-panel);
+  --radius-lg: var(--radius-panel);
+  --radius-xl: var(--radius-panel);
+}
