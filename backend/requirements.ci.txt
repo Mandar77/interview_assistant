@@ -4,10 +4,10 @@
 # This is requirements.txt minus the local-inference stack. Deliberately
 # excluded, with reasons:
 #
-#   torch, torchaudio, openai-whisper  ~2GB installed. Only needed when
+#   torch, openai-whisper              ~2GB installed. Only needed when
 #                                      STT_PROVIDER=whisper_local.
 #   ollama                             only needed when LLM_PROVIDER=ollama.
-#   langchain*                         pulled in by unused experiments.
+#   langchain*                         removed outright; never imported.
 #   language-tool-python               downloads a JVM toolchain on first use.
 #
 # The hosted "fast" tier installs exactly this file, which is what makes its
@@ -34,8 +34,10 @@ numpy>=1.26.0
 pydub>=0.25.1
 
 # ─── Storage ─────────────────────────────────────────────────────────────────
-sqlalchemy>=2.0.25
-supabase>=2.3.0
+# Nothing here. db/repository.py selects a backend from STORAGE_BACKEND, and
+# the only implementation is JsonRepository — db/sql_repository.py was never
+# written, so sqlalchemy and supabase were installed into every hosted image
+# and never imported. See db/repository.py for what persistence actually does.
 
 # ─── Auth ────────────────────────────────────────────────────────────────────
 PyJWT>=2.8.0

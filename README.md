@@ -174,7 +174,6 @@ interview-assistant/
 │   ├── vite.config.ts                 # Vite configuration
 │   └── package.json
 │
-├── infra/                             # AWS CDK (Phase 8)
 ├── shared/                            # Shared prompts, rubrics
 ├── tests/                             # Backend tests
 ├── docs/                              # Documentation
@@ -528,7 +527,7 @@ On end_question:
 | **5** | 8 | Camera & Body Language (MediaPipe) | ✅ Complete |
 | **6** | 9-10 | Screen & Code Understanding (Judge0 + Vision) | ✅ Complete |
 | **7** | 11 | Unified Evaluation Engine | ✅ Complete |
-| **8** | 12 | Dashboard & AWS Deployment (CDK) | ✅ Complete |
+| **8** | 12 | Dashboard & AWS Deployment (CDK) | ⚠️ Superseded |
 
 ### Hiring Platform Extension (Phases 9–13)
 
@@ -716,14 +715,16 @@ npm run dev
 
 - **Local LLM required**: question generation & AI scoring need Ollama running
   (`ollama serve` + `ollama pull qwen2.5:7b`); the UI shows a clear "AI unavailable" notice if it's offline.
-- **Storage backend**: platform data uses a file-backed JSON store by default (great for dev / a
-  single EC2 instance). A `sql` backend (Postgres/Supabase) is wired but not yet the default — Phase 14.
+- **Storage backend**: platform data uses a file-backed JSON store — the only backend that exists.
+  `STORAGE_BACKEND=sql` is accepted but `db/sql_repository.py` was never written, so it falls back to
+  JSON. On Render's ephemeral filesystem that means platform data does not survive a redeploy.
 - **Code execution needs Judge0**: OA coding-score path requires a local Judge0 (Docker); other
   paths degrade gracefully without it.
 - **Practice history is local**: per-user mock history is stored in the browser (localStorage),
   not yet synced to the server.
-- **Deployment**: CDK infra exists but the live deploy targeted a now-deleted AWS account; a redeploy
-  to the current account is part of Phase 14.
+- **Deployment**: live on Render (API) + Cloudflare Pages (frontend) — see
+  [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The old AWS CDK stack was deleted along with the account
+  it targeted; it remains in git history.
 
 ---
 
@@ -735,7 +736,6 @@ npm run dev
 - Per-question session tracking; speech + language analysis
 - Five independent 0-100 evaluation engines + feedback synthesis
 - MediaPipe body-language analysis; Judge0 code execution; Vision diagram critique
-- AWS CDK deployment infrastructure (EC2 + Ollama + S3 + CloudFront)
 - **Hiring platform (Phases 9–13):** auth/tenancy, Assessment Studio, proctored
   Candidate Workspace, culture crawler, recruiter panel, ATS sim, comms, scheduler
 - **Full light/dark design system** with theme toggle and reusable component library
