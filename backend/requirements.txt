@@ -15,6 +15,8 @@
 # ─── FastAPI & server ────────────────────────────────────────────────────────
 fastapi>=0.109.0
 uvicorn[standard]>=0.27.0
+# Also never imported directly: FastAPI needs it to parse multipart bodies, and
+# speech_service/routes.py takes UploadFile/File/Form.
 python-multipart>=0.0.6
 pydantic>=2.5.0
 pydantic-settings>=2.1.0
@@ -53,6 +55,9 @@ Pillow>=10.0.0
 huggingface_hub>=0.20.0
 
 # ─── Utilities ───────────────────────────────────────────────────────────────
+# python-dotenv is never imported directly. pydantic-settings requires it to
+# honour `env_file=".env"` in config/settings.py, so dropping it as "unused"
+# silently stops every .env file from loading.
 python-dotenv>=1.0.1
 httpx>=0.26.0
 aiofiles>=23.2.1
