@@ -274,7 +274,7 @@ export default function InterviewRoom() {
   }, []);
 
   // Handle diagram capture
-  const handleDiagramCapture = useCallback(async (base64: string, method: string) => {
+  const handleDiagramCapture = useCallback(async (base64: string, _method: string) => {
     if (!currentQuestion) return;
 
     setDiagramCaptures(prev => [...prev, base64]);
@@ -985,11 +985,9 @@ export default function InterviewRoom() {
                   </div>
 
                   <div className="flex-1">
-                    <DiagramCanvas
-                      onCapture={handleDiagramCapture}
-                      autoCapture={false}
-                      isRecording={isRecording}
-                    />
+                    {/* Capture is ScreenCaptureManager's job, not this
+                        component's — see DiagramCanvas for why. */}
+                    <DiagramCanvas autoCapture={false} isRecording={isRecording} />
                   </div>
                 </div>
               ) : (

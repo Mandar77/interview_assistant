@@ -25,7 +25,9 @@ export default function ScreenCaptureManager({
   onCapture,
   enableAutoCapture = true,
 }: ScreenCaptureManagerProps) {
-  const [captures, setCaptures] = useState<CaptureData[]>([]);
+  // Only the setter is used: captures are forwarded to the parent via
+  // onCapture, so retaining them here just grew an array nobody read.
+  const [, setCaptures] = useState<CaptureData[]>([]);
   const [isCapturing, setIsCapturing] = useState(false);
   const [lastCaptureTime, setLastCaptureTime] = useState<number>(0);
   const [captureCount, setCaptureCount] = useState(0);

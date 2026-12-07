@@ -11,7 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { CheckCircle2, ShieldAlert, Users } from "lucide-react";
 import { recruiterApi, type CandidatePanelRow } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
-import { Badge, Button, EmptyState, Skeleton } from "../../ui";
+import { Button, EmptyState, Skeleton } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, formatScore, getScoreColor } from "../../lib/utils";
 

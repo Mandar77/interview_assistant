@@ -13,6 +13,14 @@
     "jsx": "react-jsx",
 
     "strict": true,
+
+    // Dead code is a defect, not a style issue: the refactor found two orphaned
+    // icon imports, an unread piece of state that grew an array on every screen
+    // capture, and a prop nothing ever invoked. ESLint's default config caught
+    // none of them. Params prefixed with _ stay exempt, so a signature can keep
+    // an argument it does not use.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     "isolatedModules": true,
     "resolveJsonModule": true,

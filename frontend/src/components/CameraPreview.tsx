@@ -349,7 +349,7 @@ function drawFaceResults(
 
 function drawPoseResults(
   ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
+  _canvas: HTMLCanvasElement,
   results: PoseResults
 ) {
   if (results.poseLandmarks) {
