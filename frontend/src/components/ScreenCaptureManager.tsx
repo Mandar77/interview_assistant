@@ -191,7 +191,7 @@ export default function ScreenCaptureManager({
       <div className="flex items-center justify-between mb-3">
         <h4 className="font-bold text-sm text-[var(--text)]">📸 Screen Capture</h4>
         {isRecording && enableAutoCapture && (
-          <span className="px-2 py-1 bg-[var(--success-soft)] text-[var(--success)] text-xs font-semibold rounded">
+          <span className="px-2 py-1 bg-[var(--success-soft)] text-[var(--success)] text-xs font-semibold rounded-[var(--radius-control)]">
             Auto-capturing
           </span>
         )}

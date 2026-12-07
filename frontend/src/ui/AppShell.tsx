@@ -55,7 +55,11 @@ export default function AppShell({
             className="flex items-center gap-2.5 transition-opacity hover:opacity-80"
           >
             <BrandMark />
-            <span className="text-base font-semibold tracking-tight text-[var(--text)]">
+            {/* At 375px the wordmark wrapped to two lines and pushed the header
+                to 60px tall: mark + wordmark + toggle + two CTAs do not fit in
+                375px. Hidden below sm, matching the nav (md) and the user block
+                (sm); the mark alone still identifies and still navigates. */}
+            <span className="hidden whitespace-nowrap text-base font-semibold tracking-tight text-[var(--text)] sm:inline">
               {title || "Interview Assistant"}
             </span>
           </button>

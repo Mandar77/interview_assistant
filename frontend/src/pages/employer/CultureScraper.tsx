@@ -51,7 +51,7 @@ export default function CultureScraper() {
           <p className="mb-4 text-sm leading-relaxed text-[var(--text-secondary)]">
             Crawl your company's <strong className="text-[var(--text)]">public</strong> culture pages — about,
             values, careers, blog. The extracted text grounds generated questions so interviews align with
-            your tone and principles. Respects <code className="rounded bg-[var(--surface-3)] px-1 py-0.5 text-xs">robots.txt</code>.
+            your tone and principles. Respects <code className="rounded-[var(--radius-control)] bg-[var(--surface-3)] px-1 py-0.5 text-xs">robots.txt</code>.
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input

@@ -302,7 +302,7 @@ export default function ResultsDashboard() {
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               We couldn't reach the local evaluation model (Ollama), so no scores were
               generated. Your transcript was still saved. Start Ollama
-              (<code className="rounded bg-[var(--surface-3)] px-1 py-0.5 text-xs">ollama serve</code>)
+              (<code className="rounded-[var(--radius-control)] bg-[var(--surface-3)] px-1 py-0.5 text-xs">ollama serve</code>)
               and run another interview to get a full report.
             </p>
           </div>

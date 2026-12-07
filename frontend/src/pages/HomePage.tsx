@@ -126,7 +126,10 @@ export default function HomePage() {
       <header className="relative z-10 mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
         <div className="flex items-center gap-2.5">
           <BrandMark size={26} />
-          <span className="text-base font-semibold tracking-tight text-[var(--text)]">
+          {/* The wordmark wrapped to two lines at 375px: mark, toggle and two
+              CTAs leave it under 90px of room. Hidden below sm, same rule as
+              AppShell's header. */}
+          <span className="hidden whitespace-nowrap text-base font-semibold tracking-tight text-[var(--text)] sm:inline">
             Interview Assistant
           </span>
         </div>

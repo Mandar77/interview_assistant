@@ -698,7 +698,7 @@ export default function InterviewRoom() {
                         <span className="font-bold text-[var(--accent)]">{formatScore(diagramAnalysis.clarity_score)}/100</span>
                       </div>
                     </div>
-                    <div className="mt-3 p-2 bg-[var(--accent-soft)] rounded text-xs text-[var(--text-secondary)] max-h-32 overflow-y-auto">
+                    <div className="mt-3 p-2 bg-[var(--accent-soft)] rounded-[var(--radius-control)] text-xs text-[var(--text-secondary)] max-h-32 overflow-y-auto">
                       {diagramAnalysis.detailed_feedback}
                     </div>
                   </div>
@@ -817,7 +817,7 @@ export default function InterviewRoom() {
                         it and never raise it.
                       </p>
                     </div>
-                    <div className="mt-3 p-2 bg-[var(--accent-soft)] rounded text-xs text-[var(--text-secondary)]">
+                    <div className="mt-3 p-2 bg-[var(--accent-soft)] rounded-[var(--radius-control)] text-xs text-[var(--text-secondary)]">
                       {codeEvaluation.feedback}
                     </div>
                   </div>
