@@ -23,14 +23,14 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0 # gitleaks needs history to scan commits, not just the tip
 
       # This repo previously had three private keys committed and later purged.
       # This job is what stops that recurring.
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -44,9 +44,9 @@ jobs:
       EXEC_PROVIDER: disabled
       JWT_SECRET_KEY: ci-only-not-a-real-secret
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
           cache: pip
@@ -79,9 +79,9 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
           cache: npm
@@ -98,3 +98,55 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The CSP in public/_headers carries a sha256 of the inline no-FOUC theme
+      # script. Editing that script changes its hash, the browser blocks it, and
+      # the only symptom is a flash of the wrong theme -- quiet enough to pass
+      # review. This fails the build instead.
+      - name: CSP hash matches the built inline script
+        working-directory: frontend
+        run: node scripts/check-csp-hash.mjs
+
+  container:
+    name: Container (build + scan)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      # Nothing built this image before Render did, so a broken Dockerfile was
+      # discovered by a failed deploy. Build it here instead. Load into the
+      # local daemon rather than pushing: this is a gate, not a release.
+      - name: Build the hosted image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: backend/Dockerfile.hosted
+          push: false
+          load: true
+          tags: interview-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Assert the hardening actually took effect rather than trusting the
+      # Dockerfile to say so.
+      - name: Image runs as non-root
+        run: |
+          uid=$(docker run --rm --entrypoint sh interview-backend:ci -c 'id -u')
+          echo "container uid: $uid"
+          test "$uid" != "0" || { echo "::error::image still runs as root"; exit 1; }
+
+      - name: Scan the image for known vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: interview-backend:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          # Report-only for now. Base-image CVEs with no upstream fix are
+          # outside this repo's control, and failing every PR on them trains
+          # people to ignore the job. Flip exit-code to 1 once the baseline is
+          # clean and someone owns the upgrades.
+          exit-code: '0'
+          format: table
