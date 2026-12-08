@@ -54,6 +54,11 @@ faiss-cpu>=1.8.0
 Pillow>=10.0.0
 huggingface_hub>=0.20.0
 
+# ─── Error tracking (optional) ───────────────────────────────────────────────
+# Inert without SENTRY_DSN: utils/error_tracking.py does not import it unless a
+# DSN is configured, so this costs an install and nothing at runtime.
+sentry-sdk[fastapi]>=3.0.0
+
 # ─── Tooling ─────────────────────────────────────────────────────────────────
 pytest>=8.0.0
 pytest-asyncio>=0.23.0

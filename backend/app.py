@@ -11,6 +11,7 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from db import get_repository
 from utils.rate_limit import RateLimitMiddleware
+from utils.error_tracking import init_error_tracking
 from utils.observability import (
     RequestContextMiddleware,
     configure_logging,
@@ -32,6 +33,14 @@ from config.settings import settings
 # tokens and keys, which reach logs by accident more often than by design.
 configure_logging(debug=settings.debug, json_logs=not settings.debug)
 logger = logging.getLogger(__name__)
+
+# Before the routers import, so a failure during startup is reported rather
+# than only appearing in a log nobody is watching yet. No-op without a DSN.
+init_error_tracking(
+    dsn=settings.sentry_dsn,
+    environment=settings.app_env,
+    release=os.environ.get("RENDER_GIT_COMMIT"),
+)
 
 
 @asynccontextmanager
