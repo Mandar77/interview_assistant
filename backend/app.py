@@ -15,6 +15,7 @@ from utils.error_tracking import init_error_tracking
 from utils.observability import (
     RequestContextMiddleware,
     configure_logging,
+    redact,
 )
 from contextlib import asynccontextmanager
 import logging
@@ -199,10 +200,15 @@ def readiness(response: Response):
     ok = True
 
     try:
-        get_repository()
-        checks["repository"] = "ok"
+        repo = get_repository()
+        checks["repository"] = f"ok ({type(repo).__name__})"
     except Exception as exc:  # noqa: BLE001
-        checks["repository"] = f"error: {type(exc).__name__}"
+        # The exception TYPE alone is not actionable -- "RuntimeError" could be
+        # unset credentials, a missing table or a rejected key, and the
+        # operator reading this has no logs in front of them. The messages
+        # raised on this path are written to be safe to surface: they name
+        # which setting is wrong and never echo a value or a response body.
+        checks["repository"] = f"error: {type(exc).__name__}: {redact(str(exc))}"
         ok = False
 
     # The LLM provider is NOT checked. It is a third party on a free tier, and
