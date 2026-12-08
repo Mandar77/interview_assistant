@@ -46,10 +46,18 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      # Was JWT_SECRET_KEY, which the settings field never read -- production
-      # signed every token with the published development default. The field
-      # now accepts both spellings, but the canonical name is this one.
-      - key: JWT_SECRET
+      # Deliberately still JWT_SECRET_KEY, not renamed.
+      #
+      # This key is sync:false, so its value lives in the Render dashboard, not
+      # here. Renaming it would declare a NEW, empty variable and orphan
+      # whatever is already set -- turning a config fix into an outage. The
+      # settings field now accepts BOTH spellings (AliasChoices), so the name
+      # here no longer has to change for the value to be read.
+      #
+      # Whatever is set must not be the development default: config/settings.py
+      # refuses to start in production if it is. That is intentional -- a token
+      # signed with a published constant is worse than a service that is down.
+      - key: JWT_SECRET_KEY
         sync: false
       - key: ATS_WEBHOOK_SECRET
         sync: false
