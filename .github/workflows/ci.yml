@@ -139,7 +139,7 @@ jobs:
           test "$uid" != "0" || { echo "::error::image still runs as root"; exit 1; }
 
       - name: Scan the image for known vulnerabilities
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: interview-backend:ci
           severity: CRITICAL,HIGH
