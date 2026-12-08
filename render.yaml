@@ -61,6 +61,16 @@ services:
         sync: false
       - key: ATS_WEBHOOK_SECRET
         sync: false
+      # Leave unset (or 'json') until backend/db/schema.sql has been run in
+      # Supabase. Setting it to 'sql' before the table exists makes the service
+      # refuse to start -- deliberately, because the alternative is falling back
+      # to an ephemeral disk and losing data on the next redeploy.
+      - key: STORAGE_BACKEND
+        sync: false
+      # Optional. Unset means no error reporting and no Sentry SDK activity;
+      # see backend/utils/error_tracking.py.
+      - key: SENTRY_DSN
+        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_KEY

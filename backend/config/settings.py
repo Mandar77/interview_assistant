@@ -81,6 +81,13 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ATS_WEBHOOK_SECRET",),
         description="HMAC secret the ATS sender shares with this receiver.",
     )
+    # Optional error tracking. Unset means Sentry is never imported and
+    # nothing is sent -- see utils/error_tracking.py.
+    sentry_dsn: str = Field(
+        default="",
+        validation_alias=AliasChoices("SENTRY_DSN",),
+        description="Sentry DSN. Empty disables error tracking entirely.",
+    )
     # Was 7 days. A stolen token stayed valid for a week and there is no
     # revocation list, so the window was the whole exposure.
     jwt_expire_minutes: int = Field(

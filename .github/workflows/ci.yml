@@ -5,8 +5,11 @@ name: CI
 # because no hosted runner can start Ollama with a 7B model.
 
 on:
+  # Every pull request, not only those targeting main. Restricting this to
+  # `branches: [main]` meant a stacked PR -- one based on another branch --
+  # got no checks at all and showed a clean, empty status. A gate that silently
+  # does not run is worse than no gate, because the PR looks reviewed.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -79,6 +82,13 @@ jobs:
         working-directory: backend
         run: python tests/test_authorization.py
 
+      # Runs one set of assertions against BOTH repositories. A behavioural
+      # difference between the JSON and SQL backends would otherwise surface
+      # only in production, on the backend nobody runs locally.
+      - name: Repository contract tests
+        working-directory: backend
+        run: python tests/test_sql_repository.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
@@ -101,6 +111,13 @@ jobs:
 
       - name: Lint
         run: npx eslint . --max-warnings=0
+
+      # The frontend had zero tests. These cover the score helpers -- which
+      # decide what a candidate reads about their own performance -- and run
+      # axe over the UI primitives. Before the build so a failure costs seconds
+      # rather than a full bundle.
+      - name: Unit and accessibility tests
+        run: npm test
 
       - name: Build
         run: npm run build

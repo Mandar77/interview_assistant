@@ -205,12 +205,26 @@ def get_repository() -> Repository:
     backend = os.environ.get("STORAGE_BACKEND", "json").lower()
     if backend == "sql":
         try:
-            from db.sql_repository import SqlRepository  # noqa: WPS433
+            from db.sql_repository import build_from_settings  # noqa: WPS433
 
-            _repository = SqlRepository()
-            logger.info("Using SQL repository backend")
+            _repository = build_from_settings()
+            logger.info("Using SQL repository backend (Supabase/PostgREST)")
             return _repository
         except Exception as e:  # noqa: BLE001
+            # Falling back is right in development, where an unconfigured
+            # Supabase should not stop the app from running. In production it
+            # is how a deployment silently reverts to an ephemeral disk and
+            # loses data on the next redeploy, which is the failure this whole
+            # module exists to end -- so there it is fatal.
+            if os.environ.get("APP_ENV", "").lower() in ("production", "prod"):
+                raise RuntimeError(
+                    "STORAGE_BACKEND=sql was requested but the SQL backend is "
+                    f"unavailable ({e}). Refusing to fall back to JSON files in "
+                    "production: Render's disk is ephemeral, so that would lose "
+                    "all platform data on the next redeploy without warning. "
+                    "Check SUPABASE_URL and SUPABASE_KEY, and that "
+                    "backend/db/schema.sql has been run."
+                ) from e
             logger.warning(
                 "SQL backend requested but unavailable (%s); falling back to JSON",
                 e,
