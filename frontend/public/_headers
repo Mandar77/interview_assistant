@@ -1,0 +1,65 @@
+# Cloudflare Pages security headers.
+# Location: frontend/public/_headers
+#
+# The site shipped with none of these. Pages serves this file verbatim; it
+# costs nothing and is the only place these can be set, since the origin is a
+# separate service on Render and never sees the document request.
+#
+# Syntax: a path pattern, then indented `Header: value` lines. First match wins
+# per header, so the specific blocks below come after the catch-all only
+# because they add headers rather than replace them.
+
+/*
+  # Clickjacking. frame-ancestors is the modern control; X-Frame-Options is
+  # kept for anything that predates CSP support.
+  X-Frame-Options: DENY
+  # MIME sniffing turns a user-uploaded .txt into an executable .html.
+  X-Content-Type-Options: nosniff
+  # Send the origin cross-site, the full URL same-site. Default behaviour leaks
+  # paths - and this app has URLs containing assessment and attempt ids.
+  Referrer-Policy: strict-origin-when-cross-origin
+  # The app asks for camera and microphone itself, so those stay enabled for
+  # same-origin and are denied to every embedded frame. Everything else off.
+  Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()
+  # Two years, subdomains included. Not `preload` - that is a one-way door and
+  # belongs on a domain you own, not a *.pages.dev subdomain shared with every
+  # other Pages project.
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  # Cross-origin isolation primitives. COEP is deliberately omitted: it would
+  # break the jsDelivr-hosted Monaco and MediaPipe loads.
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-site
+
+  # Content-Security-Policy.
+  #
+  # 'unsafe-inline' is present for styles only, and is unavoidable here: the
+  # app sets CSS custom properties through inline style attributes for score
+  # colours and progress rails, and Monaco injects its own stylesheets.
+  # Scripts do NOT get it.
+  #
+  # The script-src and connect-src hosts are the third parties this app
+  # genuinely loads at runtime, each one verified against the built bundle:
+  #   cdn.jsdelivr.net  - Monaco editor and the MediaPipe wasm/model files
+  #   *.onrender.com    - the API, over both https and wss
+  #   excalidraw.com    - the system-design canvas, embedded in an iframe
+  #
+  # The sha256 in script-src is the no-FOUC theme script inlined in index.html.
+  # It has to run before first paint, so it cannot be deferred to a module, and
+  # static hosting cannot mint a per-request nonce - a hash is the remaining
+  # option. 'unsafe-inline' is NOT used: that would re-admit every injected
+  # script, which is the attack CSP exists to stop.
+  #
+  # Editing that script changes its hash and the theme silently reverts to a
+  # flash of the wrong colours. scripts/check-csp-hash.mjs recomputes it from
+  # the built index.html and fails CI on a mismatch, so this cannot rot quietly.
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-3/AVXF8TgZapIwURfaGztKYN6hUfnikm4Lj/lCSZ54Q=' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://*.onrender.com wss://*.onrender.com https://cdn.jsdelivr.net; frame-src https://excalidraw.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+
+# Hashed build output is immutable by construction - the hash changes when the
+# content does, so it can be cached indefinitely.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The entry document must never be cached, or a deploy is invisible until the
+# browser decides otherwise.
+/index.html
+  Cache-Control: no-cache

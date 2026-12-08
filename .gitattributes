@@ -1,0 +1,33 @@
+# Normalise line endings.
+#
+# Without this, core.autocrlf=true gives Windows checkouts CRLF while the Linux
+# CI runner gets LF, so the same commit produces different bytes on different
+# machines. That is mostly invisible -- until something hashes a file.
+#
+# It bit the CSP inline-script hash: computed on Windows against CRLF, it did
+# not match what Cloudflare would serve from an LF build, so the no-FOUC theme
+# script would have been blocked in production while working locally. Anything
+# content-addressed (CSP hashes, SRI, lockfile digests, signatures) has the
+# same exposure.
+#
+# `eol=lf` means LF in the repository *and* in the working tree, on every
+# platform, so local builds and CI builds are byte-identical.
+
+* text=auto eol=lf
+
+# Binary: never touch these.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.woff  binary
+*.woff2 binary
+*.pdf   binary
+*.docx  binary
+*.zip   binary
+*.bundle binary
+
+# Windows-only scripts genuinely need CRLF.
+*.bat   text eol=crlf
+*.ps1   text eol=crlf
