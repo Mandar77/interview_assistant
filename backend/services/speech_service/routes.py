@@ -4,10 +4,11 @@ Location: backend/services/speech_service/routes.py
 """
 
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, WebSocket, Query
+
+from utils.uploads import read_audio_upload, safe_filename
 from typing import Optional
 from pydantic import BaseModel
 import logging
-import os
 from dataclasses import asdict
 
 from services.speech_service.transcriber import transcriber, transcribe_audio_bytes
@@ -22,6 +23,12 @@ from services.speech_service.session_store import session_store
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# Formats a browser's MediaRecorder emits, plus the ones a person might upload
+# by hand. Checked against the file's magic bytes, not its name.
+ALLOWED_AUDIO_EXTENSIONS = frozenset(
+    {".wav", ".mp3", ".webm", ".m4a", ".ogg", ".flac"}
+)
 
 
 # =============================================================================
@@ -238,18 +245,22 @@ async def transcribe_audio(
     Supported formats: wav, mp3, webm, m4a, ogg, flac
     Optionally stores results in session store if session_id provided.
     """
-    allowed_types = {".wav", ".mp3", ".webm", ".m4a", ".ogg", ".flac", ".mp4"}
-    file_ext = os.path.splitext(audio.filename)[1].lower() if audio.filename else ".webm"
-    
-    if file_ext not in allowed_types:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported audio format: {file_ext}. Allowed: {allowed_types}"
-        )
-    
+    # Size is enforced while reading, and the format comes from the file's
+    # magic bytes rather than from a filename the client chose. The previous
+    # version read the whole body into memory before checking anything, which
+    # on a 512 MB instance is an out-of-memory kill for the price of a large
+    # upload. See utils/uploads.py.
+    audio_bytes, file_ext = await read_audio_upload(audio, ALLOWED_AUDIO_EXTENSIONS)
+
     try:
-        audio_bytes = await audio.read()
-        logger.info(f"Received audio: {audio.filename}, size: {len(audio_bytes)} bytes")
+        logger.info(
+            "received audio",
+            extra={
+                "upload_name": safe_filename(audio.filename),
+                "bytes": len(audio_bytes),
+                "format": file_ext,
+            },
+        )
         
         result = transcribe_audio_bytes(
             audio_bytes=audio_bytes,
@@ -294,19 +305,19 @@ async def analyze_audio(
     
     Optionally stores results in session store if session_id provided.
     """
-    allowed_types = {".wav", ".mp3", ".webm", ".m4a", ".ogg", ".flac", ".mp4"}
-    file_ext = os.path.splitext(audio.filename)[1].lower() if audio.filename else ".webm"
-    
-    if file_ext not in allowed_types:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported audio format: {file_ext}"
-        )
-    
+    # Same guard as /transcribe: capped read, content-sniffed format.
+    audio_bytes, file_ext = await read_audio_upload(audio, ALLOWED_AUDIO_EXTENSIONS)
+
     try:
-        audio_bytes = await audio.read()
-        logger.info(f"Analyzing audio: {audio.filename}, size: {len(audio_bytes)} bytes")
-        
+        logger.info(
+            "analyzing audio",
+            extra={
+                "upload_name": safe_filename(audio.filename),
+                "bytes": len(audio_bytes),
+                "format": file_ext,
+            },
+        )
+
         transcription = transcribe_audio_bytes(
             audio_bytes=audio_bytes,
             file_extension=file_ext,

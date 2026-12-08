@@ -24,6 +24,8 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from utils.safe_fetch import safe_get
+
 logger = logging.getLogger(__name__)
 
 CULTURE_DIR = Path("data/platform/culture")
@@ -118,11 +120,15 @@ def crawl_culture(root_url: str, max_pages: int = 6) -> Tuple[List[str], List[st
     headers = {"User-Agent": USER_AGENT}
 
     try:
-        with httpx.Client(timeout=15, headers=headers, follow_redirects=True) as client:
+        # follow_redirects=False is load-bearing, not a style choice. With it
+        # on, httpx silently follows a 302 from a public URL to
+        # http://169.254.169.254/ and only the first URL was ever checked.
+        # safe_get follows them manually, re-validating every hop.
+        with httpx.Client(timeout=15, headers=headers, follow_redirects=False) as client:
             if not _allowed_by_robots(root_url):
                 logger.warning("robots.txt disallows %s", root_url)
                 return [], []
-            resp = client.get(root_url)
+            resp, _chain = safe_get(client, root_url)
             resp.raise_for_status()
             root_html = resp.text
             visited.append(root_url)
@@ -134,7 +140,10 @@ def crawl_culture(root_url: str, max_pages: int = 6) -> Tuple[List[str], List[st
                 if link in visited or not _allowed_by_robots(link):
                     continue
                 try:
-                    r = client.get(link)
+                    # Discovered links are same-origin by construction, but
+                    # they are still attacker-influenced -- the page being
+                    # crawled chose them -- so they go through the same guard.
+                    r, _ = safe_get(client, link)
                     r.raise_for_status()
                     visited.append(link)
                     chunks.extend(_chunk(_extract_text(r.text)))

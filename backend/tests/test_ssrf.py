@@ -1,0 +1,141 @@
+"""
+SSRF guard tests.
+Location: backend/tests/test_ssrf.py
+
+Run: python tests/test_ssrf.py
+
+The culture crawler accepted a URL from a request body and returned the
+response text, which made it an arbitrary read of anything the server could
+reach -- cloud metadata, this API from inside, the host's private network.
+
+The redirect tests matter most. Validating the submitted URL and then calling
+a client with `follow_redirects=True` is the common half-fix: it passes every
+test that only checks the first URL, and it is defeated by a public page that
+302s to `http://169.254.169.254/`. The assertions below drive a real httpx
+client through MockTransport so the redirect is followed the way it would be
+in production.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import logging  # noqa: E402
+
+logging.disable(logging.ERROR)
+
+import httpx  # noqa: E402
+
+from utils.safe_fetch import UnsafeUrl, assert_safe_url, safe_get  # noqa: E402
+
+_passed = _failed = 0
+
+
+def check(name, ok, detail=""):
+    global _passed, _failed
+    if ok:
+        _passed += 1
+        print(f"  [PASS] {name}")
+    else:
+        _failed += 1
+        print(f"  [FAIL] {name} {detail}")
+
+
+def blocks(url: str) -> bool:
+    try:
+        assert_safe_url(url)
+        return False
+    except UnsafeUrl:
+        return True
+
+
+def main() -> int:
+    print("\n[SSRF] destinations that must be refused")
+    for url, label in [
+        ("http://169.254.169.254/latest/meta-data/iam/security-credentials/",
+         "cloud metadata endpoint"),
+        ("http://127.0.0.1:8000/api/v1/config", "this API from inside the host"),
+        ("http://localhost/", "loopback reached by name"),
+        ("http://10.0.0.5/", "RFC1918 10/8"),
+        ("http://172.16.0.1/", "RFC1918 172.16/12"),
+        ("http://192.168.1.1/", "RFC1918 192.168/16"),
+        ("http://[::1]/", "IPv6 loopback"),
+        ("http://[::ffff:127.0.0.1]/", "IPv4-mapped IPv6 loopback"),
+        ("http://0.0.0.0/", "unspecified address"),
+        ("file:///etc/passwd", "file scheme"),
+        ("gopher://host/_payload", "gopher scheme"),
+        ("ftp://host/x", "ftp scheme"),
+        ("http://example.com:22/", "ssh port"),
+        ("http://example.com:6379/", "redis port"),
+        ("http://example.com:25/", "smtp port"),
+    ]:
+        check(f"blocks {label}", blocks(url), url)
+
+    print("\n[SSRF] destinations that must still work")
+    for url, label in [
+        ("https://example.com/careers", "ordinary https page"),
+        ("http://example.com/about", "ordinary http page"),
+        ("https://example.com:8443/jobs", "https on a non-standard web port"),
+    ]:
+        check(f"allows {label}", not blocks(url), url)
+
+    print("\n[SSRF] redirects are re-validated at every hop")
+
+    # A public page that redirects to the metadata endpoint. This is the case
+    # that defeats a guard which only checks the submitted URL.
+    def redirect_to_metadata(request: httpx.Request) -> httpx.Response:
+        if "evil.example.com" in str(request.url):
+            return httpx.Response(
+                302, headers={"location": "http://169.254.169.254/latest/meta-data/"}
+            )
+        return httpx.Response(200, text="SECRET CREDENTIALS")
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(redirect_to_metadata), follow_redirects=False
+    )
+    try:
+        safe_get(client, "https://evil.example.com/jobs")
+        check("public URL redirecting to metadata is refused", False, "it was followed")
+    except UnsafeUrl:
+        check("public URL redirecting to metadata is refused", True)
+
+    # A normal redirect between two public URLs must still work, or the guard
+    # has broken ordinary sites that redirect to a canonical host.
+    def redirect_public(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/jobs":
+            return httpx.Response(301, headers={"location": "https://example.com/careers"})
+        return httpx.Response(200, text="careers page")
+
+    client2 = httpx.Client(
+        transport=httpx.MockTransport(redirect_public), follow_redirects=False
+    )
+    try:
+        resp, chain = safe_get(client2, "https://example.com/jobs")
+        check(
+            "public-to-public redirect is followed",
+            resp.status_code == 200 and len(chain) == 2,
+            f"status={resp.status_code} chain={chain}",
+        )
+    except UnsafeUrl as exc:
+        check("public-to-public redirect is followed", False, str(exc))
+
+    # A redirect loop must terminate rather than spin.
+    def loop(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"location": "https://example.com/loop"})
+
+    client3 = httpx.Client(transport=httpx.MockTransport(loop), follow_redirects=False)
+    try:
+        safe_get(client3, "https://example.com/loop", max_redirects=3)
+        check("redirect loop is bounded", False, "it did not stop")
+    except UnsafeUrl as exc:
+        check("redirect loop is bounded", "redirects" in str(exc), str(exc))
+
+    print("\n" + "=" * 70)
+    print(f"RESULTS: {_passed} passed, {_failed} failed")
+    print("=" * 70)
+    return 1 if _failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
