@@ -1,0 +1,232 @@
+"""
+Repository contract tests.
+Location: backend/tests/test_sql_repository.py
+
+Run: python tests/test_sql_repository.py
+
+`SqlRepository` exists to stop silent data loss on Render's ephemeral disk. It
+can only do that if it behaves exactly like `JsonRepository`, because every
+service is written against `Repository` and has no idea which one it has. A
+difference in behaviour between them is not a cosmetic bug -- it is the kind
+that appears only in production, on the backend nobody runs locally.
+
+So the assertions below are written once and run against **both**
+implementations. JsonRepository runs for real against a temporary directory.
+SqlRepository runs against an in-memory PostgREST built on httpx's
+MockTransport: it parses the same query strings the real service parses, so it
+exercises the filter and ordering construction rather than mocking it away.
+
+What this does not prove: that Supabase's PostgREST agrees with the fake on
+every edge. It proves the two repositories agree with each other, which is the
+property the application depends on.
+"""
+
+import asyncio
+import json
+import os
+import shutil
+import sys
+import tempfile
+from typing import Any, Dict, List
+from urllib.parse import parse_qsl, unquote, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import logging  # noqa: E402
+
+logging.disable(logging.ERROR)
+
+import httpx  # noqa: E402
+
+from db.repository import JsonRepository  # noqa: E402
+from db.sql_repository import SqlRepository  # noqa: E402
+
+_passed = _failed = 0
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    global _passed, _failed
+    if ok:
+        _passed += 1
+        print(f"  [PASS] {name}")
+    else:
+        _failed += 1
+        print(f"  [FAIL] {name} {detail}")
+
+
+# ---------------------------------------------------------------------------
+# A small PostgREST, enough to serve what SqlRepository sends.
+# ---------------------------------------------------------------------------
+class FakePostgrest:
+    """Rows of (collection, id, doc), queried the way PostgREST queries them."""
+
+    def __init__(self) -> None:
+        self.rows: List[Dict[str, Any]] = []
+
+    def _matches(self, row: Dict[str, Any], filters: List[tuple]) -> bool:
+        for key, raw in filters:
+            if key in ("select", "limit", "order"):
+                continue
+            op, _, operand = raw.partition(".")
+            if key == "collection":
+                actual = row["collection"]
+            elif key == "id":
+                actual = row["id"]
+            elif key.startswith("doc->>"):
+                actual = row["doc"].get(unquote(key[len("doc->>"):]))
+            else:
+                return False
+
+            if op == "is" and operand == "null":
+                if actual is not None:
+                    return False
+            elif op == "eq":
+                # PostgREST compares `->>` as text, so compare as text here
+                # too -- matching 3 against "3" is the behaviour being tested.
+                if actual is None:
+                    return False
+                rendered = (
+                    "true" if actual is True
+                    else "false" if actual is False
+                    else str(actual)
+                )
+                if rendered != operand:
+                    return False
+            else:
+                return False
+        return True
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        parsed = urlparse(str(request.url))
+        filters = parse_qsl(parsed.query, keep_blank_values=True)
+        params = dict(filters)
+        method = request.method
+
+        if method == "POST":
+            body = json.loads(request.content)
+            self.rows.append(
+                {"collection": body["collection"], "id": body["id"], "doc": body["doc"]}
+            )
+            return httpx.Response(201, json=[body])
+
+        selected = [r for r in self.rows if self._matches(r, filters)]
+
+        if method == "GET":
+            order = params.get("order")
+            if order:
+                field, _, rest = order.partition(".")
+                field = unquote(field[len("doc->>"):]) if field.startswith("doc->>") else field
+                descending = rest.startswith("desc")
+                selected.sort(
+                    key=lambda r: (r["doc"].get(field) is None, r["doc"].get(field) or ""),
+                    reverse=descending,
+                )
+            if params.get("limit"):
+                selected = selected[: int(params["limit"])]
+            return httpx.Response(200, json=[{"doc": r["doc"]} for r in selected])
+
+        if method == "PATCH":
+            body = json.loads(request.content)
+            for r in selected:
+                r["doc"] = body["doc"]
+            return httpx.Response(200, json=[{"doc": r["doc"]} for r in selected])
+
+        if method == "DELETE":
+            for r in selected:
+                self.rows.remove(r)
+            return httpx.Response(200, json=[{"doc": r["doc"]} for r in selected])
+
+        return httpx.Response(405)
+
+
+# ---------------------------------------------------------------------------
+# One contract, run against each implementation.
+# ---------------------------------------------------------------------------
+async def contract(repo, label: str) -> None:
+    C = "widgets"
+
+    await repo.insert(C, {"id": "a", "owner": "u1", "name": "Alpha", "rank": 2, "live": True})
+    await repo.insert(C, {"id": "b", "owner": "u1", "name": "Beta", "rank": 1, "live": False})
+    await repo.insert(C, {"id": "c", "owner": "u2", "name": "Gamma", "rank": 3, "live": True})
+    await repo.insert(C, {"id": "d", "owner": None, "name": "Orphan", "rank": 4, "live": True})
+
+    got = await repo.get(C, "a")
+    check(f"{label}: get returns the document", got is not None and got["name"] == "Alpha", str(got))
+
+    check(f"{label}: get of a missing id is None", await repo.get(C, "zzz") is None)
+
+    mine = await repo.find(C, where={"owner": "u1"})
+    check(f"{label}: find filters by field", len(mine) == 2, f"got {len(mine)}")
+
+    # The IDOR fixed elsewhere in this codebase came from treating an absent
+    # owner as a wildcard, so the two backends must agree that it is a value.
+    orphans = await repo.find(C, where={"owner": None})
+    check(f"{label}: find matches an explicit null owner", len(orphans) == 1, f"got {len(orphans)}")
+
+    live = await repo.find(C, where={"live": True})
+    check(f"{label}: find handles booleans", len(live) == 3, f"got {len(live)}")
+
+    ordered = await repo.find(C, order_by="rank", descending=False)
+    ranks = [d["rank"] for d in ordered]
+    check(f"{label}: find orders ascending", ranks == [1, 2, 3, 4], str(ranks))
+
+    ordered_desc = await repo.find(C, order_by="rank", descending=True)
+    check(
+        f"{label}: find orders descending",
+        [d["rank"] for d in ordered_desc] == [4, 3, 2, 1],
+        str([d["rank"] for d in ordered_desc]),
+    )
+
+    limited = await repo.find(C, order_by="rank", descending=False, limit=2)
+    check(f"{label}: find honours limit", len(limited) == 2, f"got {len(limited)}")
+
+    updated = await repo.update(C, "a", {"name": "Alpha II"})
+    check(f"{label}: update merges and returns", updated and updated["name"] == "Alpha II", str(updated))
+    reread = await repo.get(C, "a")
+    check(f"{label}: update persisted", reread["name"] == "Alpha II", str(reread))
+    check(f"{label}: update preserved untouched fields", reread.get("owner") == "u1", str(reread))
+
+    check(f"{label}: update of a missing id is None", await repo.update(C, "zzz", {"x": 1}) is None)
+
+    check(f"{label}: count matches find", await repo.count(C, where={"owner": "u1"}) == 2)
+
+    check(f"{label}: delete reports success", await repo.delete(C, "b") is True)
+    check(f"{label}: deleted document is gone", await repo.get(C, "b") is None)
+    check(f"{label}: delete of a missing id is False", await repo.delete(C, "b") is False)
+
+    check(f"{label}: other collections are unaffected", await repo.find("other") == [])
+
+
+async def main() -> int:
+    print("\n[CONTRACT] JsonRepository (real files)")
+    tmp = tempfile.mkdtemp(prefix="repo-contract-")
+    try:
+        import db.repository as repo_mod
+        from pathlib import Path
+
+        original = repo_mod.PLATFORM_DIR
+        repo_mod.PLATFORM_DIR = Path(tmp)
+        try:
+            await contract(JsonRepository(), "json")
+        finally:
+            repo_mod.PLATFORM_DIR = original
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print("\n[CONTRACT] SqlRepository (in-memory PostgREST)")
+    fake = FakePostgrest()
+    sql = SqlRepository(
+        "https://project.supabase.co",
+        "service-key",
+        transport=httpx.MockTransport(fake.handle),
+    )
+    await contract(sql, "sql")
+
+    print("\n" + "=" * 70)
+    print(f"RESULTS: {_passed} passed, {_failed} failed")
+    print("=" * 70)
+    return 1 if _failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

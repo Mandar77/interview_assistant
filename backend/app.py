@@ -7,9 +7,14 @@ Location: backend/app.py
 Includes WebSocket support for real-time speech streaming.
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from db import get_repository
 from utils.rate_limit import RateLimitMiddleware
+from utils.observability import (
+    RequestContextMiddleware,
+    configure_logging,
+)
 from contextlib import asynccontextmanager
 import logging
 import sys
@@ -21,11 +26,11 @@ sys.path.insert(0, "..")
 
 from config.settings import settings
 
-# Configure logging
-logging.basicConfig(
-    level=logging.DEBUG if settings.debug else logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
+# Structured logging. JSON in production so a log backend can index the
+# fields; the readable format locally, because JSON lines are for searching,
+# not for watching a terminal. See utils/observability.py -- it also redacts
+# tokens and keys, which reach logs by accident more often than by design.
+configure_logging(debug=settings.debug, json_logs=not settings.debug)
 logger = logging.getLogger(__name__)
 
 
@@ -148,14 +153,68 @@ app.add_middleware(
 # a bug. See utils/rate_limit.py for the per-path rules.
 app.add_middleware(RateLimitMiddleware)
 
+# Registered last, so it runs first: Starlette applies middleware in reverse
+# order of registration. Everything downstream -- the rate limiter included --
+# then logs under a request id, and every response carries X-Request-ID for a
+# user to quote in a bug report.
+app.add_middleware(RequestContextMiddleware)
+
 
 # =============================================================================
 # Health & Info Endpoints
 # =============================================================================
 
+@app.get("/livez")
+def liveness():
+    """Is the process alive?
+
+    Deliberately checks NOTHING. A liveness probe answers one question: should
+    this process be killed and restarted? Checking a dependency here is a
+    classic self-inflicted outage -- the database hiccups, every instance fails
+    liveness, the platform restarts all of them, and now you have an outage
+    plus a thundering herd of cold starts against a database that was only
+    briefly slow. Dependency health belongs in readiness, below.
+    """
+    return {"status": "alive"}
+
+
+@app.get("/readyz")
+def readiness(response: Response):
+    """Should this instance receive traffic?
+
+    Unlike liveness, this does check what the process needs in order to serve a
+    request. A 503 here takes the instance out of rotation without killing it,
+    which is the correct response to a dependency being briefly unavailable.
+    """
+    checks = {}
+    ok = True
+
+    try:
+        get_repository()
+        checks["repository"] = "ok"
+    except Exception as exc:  # noqa: BLE001
+        checks["repository"] = f"error: {type(exc).__name__}"
+        ok = False
+
+    # The LLM provider is NOT checked. It is a third party on a free tier, and
+    # the app degrades rather than fails when it is unavailable -- question
+    # generation falls back. Draining an instance because someone else is
+    # rate-limiting us would turn their problem into our outage.
+    checks["llm_provider"] = f"{settings.llm_provider} (not probed by design)"
+
+    if not ok:
+        response.status_code = 503
+    return {"status": "ready" if ok else "not_ready", "checks": checks}
+
+
 @app.get("/health")
-async def health_check():
-    """Health check endpoint for monitoring."""
+def health_check():
+    """Back-compat alias for /readyz.
+
+    Render's health check, the Docker HEALTHCHECK and the deployed frontend all
+    point here, so it keeps working and keeps its original response shape. New
+    probes should use /livez or /readyz, which answer different questions.
+    """
     return {
         "status": "healthy",
         "service": "interview-assistant",
@@ -268,7 +327,10 @@ app.include_router(feedback_router, prefix="/api/v1/feedback", tags=["Feedback"]
 
 # Auth & Tenancy (Phase 9)
 from services.auth_service.routes import router as auth_router
+from services.auth_service.data_rights import router as data_rights_router
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["Auth"])
+# Export and deletion live under the same prefix so they sit beside /me.
+app.include_router(data_rights_router, prefix="/api/v1/auth", tags=["Auth"])
 
 # Employer "Assessment Studio" (Phase 10)
 from services.assessment_service.routes import router as assessment_router
