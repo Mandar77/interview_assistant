@@ -1,0 +1,7 @@
+# RFC 9116. Somewhere for a researcher to look before they give up and post
+# the finding publicly, or email a random address and get no reply.
+Contact: https://github.com/Mandar77/interview_assistant/security/advisories/new
+Expires: 2027-12-08T01:35:39Z
+Preferred-Languages: en
+Canonical: https://interview-assistant-8sl.pages.dev/.well-known/security.txt
+Policy: https://github.com/Mandar77/interview_assistant/blob/main/SECURITY.md
