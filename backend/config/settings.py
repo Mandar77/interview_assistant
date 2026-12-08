@@ -6,9 +6,12 @@ Uses pydantic-settings for type-safe configuration management
 """
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from typing import Optional
 from functools import lru_cache
+
+
+DEV_JWT_SECRET = "dev-insecure-secret-change-in-production"
 
 
 class Settings(BaseSettings):
@@ -60,12 +63,31 @@ class Settings(BaseSettings):
 
     # ✅ Platform (Phase 9+) - auth & multi-tenancy
     storage_backend: str = Field(default="json", description="Platform storage: json | sql")
+    # The deployment has always set JWT_SECRET_KEY, but this field reads
+    # JWT_SECRET, and model_config sets extra="ignore" -- so the mismatch was
+    # swallowed and production signed every token with the default below, which
+    # is a literal in a public repository. Accept both names so neither spelling
+    # can silently fall through again.
     jwt_secret: str = Field(
-        default="dev-insecure-secret-change-in-production",
-        description="HMAC secret for signing JWTs",
+        default=DEV_JWT_SECRET,
+        validation_alias=AliasChoices("JWT_SECRET", "JWT_SECRET_KEY"),
+        description="HMAC secret for signing JWTs. MUST be overridden in production.",
     )
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
+    # Shared secret for the ATS webhook HMAC. Unset is tolerated outside
+    # production and fatal inside it -- see services/ats_service/signature.py.
+    ats_webhook_secret: str = Field(
+        default="",
+        validation_alias=AliasChoices("ATS_WEBHOOK_SECRET",),
+        description="HMAC secret the ATS sender shares with this receiver.",
+    )
+    # Was 7 days. A stolen token stayed valid for a week and there is no
+    # revocation list, so the window was the whole exposure.
+    jwt_expire_minutes: int = Field(
+        default=60,
+        validation_alias=AliasChoices("JWT_EXPIRE_MINUTES",),
+        description="Access-token lifetime in minutes.",
+    )
 
     # ✅ Platform - email (Phase 13D). If unset, emails are logged not sent.
     smtp_host: Optional[str] = None
@@ -139,10 +161,38 @@ class Settings(BaseSettings):
     )
 
 
+def _assert_production_safe(s: "Settings") -> None:
+    """Refuse to boot a production process with development defaults.
+
+    The JWT secret misconfiguration was invisible precisely because it degraded
+    silently. Anything that would be a security hole in production should stop
+    the process here instead of serving traffic with a published key.
+    """
+    if s.app_env.lower() not in ("production", "prod"):
+        return
+
+    problems = []
+    if s.jwt_secret == DEV_JWT_SECRET:
+        problems.append(
+            "JWT_SECRET is still the development default, which is published in "
+            "the public repository. Anyone can forge a token for any user or role."
+        )
+    if len(s.jwt_secret) < 32:
+        problems.append("JWT_SECRET is shorter than 32 characters.")
+    if s.debug:
+        problems.append("DEBUG is true in production.")
+
+    if problems:
+        bullets = "".join("\n  - " + p for p in problems)
+        raise RuntimeError("Refusing to start in production:" + bullets)
+
+
 @lru_cache()
 def get_settings() -> Settings:
     """Get cached settings instance."""
-    return Settings()
+    s = Settings()
+    _assert_production_safe(s)
+    return s
 
 
 # Global settings instance

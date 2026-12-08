@@ -72,6 +72,13 @@ jobs:
         working-directory: backend/tests
         run: python test_providers.py
 
+      # Added after an IDOR shipped unnoticed: `None` in an ownership check
+      # matched every candidate. Nothing in the suite asserted that one user is
+      # refused another's records, so a happy-path-only suite stayed green.
+      - name: Authorization regression tests
+        working-directory: backend
+        run: python tests/test_authorization.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
