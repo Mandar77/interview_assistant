@@ -5,8 +5,11 @@ name: CI
 # because no hosted runner can start Ollama with a 7B model.
 
 on:
+  # Every pull request, not only those targeting main. Restricting this to
+  # `branches: [main]` meant a stacked PR -- one based on another branch --
+  # got no checks at all and showed a clean, empty status. A gate that silently
+  # does not run is worse than no gate, because the PR looks reviewed.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
