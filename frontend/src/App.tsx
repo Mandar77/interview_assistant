@@ -15,6 +15,7 @@ import ErrorBoundary from "./ui/ErrorBoundary";
 
 // Original (anonymous) mock-interview flow
 import HomePage from "./pages/HomePage";
+import LegalPage from "./pages/LegalPage";
 import InterviewRoom from "./pages/InterviewRoom";
 import ResultsDashboard from "./pages/ResultsDashboard";
 import AudioTestPage from "./pages/AudioTestPage";
@@ -39,6 +40,10 @@ function App() {
         <Routes>
           {/* Anonymous mock-interview flow (unchanged) */}
           <Route path="/" element={<HomePage />} />
+          {/* Public and unauthenticated by design: a privacy notice behind
+              a login is not a privacy notice. */}
+          <Route path="/privacy" element={<LegalPage />} />
+          <Route path="/terms" element={<LegalPage />} />
           <Route path="/interview" element={<InterviewRoom />} />
           <Route path="/results" element={<ResultsDashboard />} />
           <Route path="/audio-test" element={<AudioTestPage />} />

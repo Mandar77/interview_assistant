@@ -22,14 +22,15 @@
 
 import {
   forwardRef,
-  useEffect,
-  useRef,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type InputHTMLAttributes,
+  type LabelHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
+  useEffect,
+  useRef,
 } from "react";
 import { Loader2, X } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -181,7 +182,20 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 );
 Select.displayName = "Select";
 
-export function Label({ className, ...props }: HTMLAttributes<HTMLLabelElement>) {
+/**
+ * Typed as LabelHTMLAttributes, not HTMLAttributes.
+ *
+ * HTMLAttributes omits `htmlFor`, so `<Label htmlFor="email">` was a type
+ * error -- on the one prop a label exists to carry. It worked at runtime,
+ * because the spread forwards it either way, which made the failure mode worse
+ * than a broken component: the obvious fix for the red squiggle is to delete
+ * the prop, and deleting it silently severs the label from its input and
+ * leaves the field unnamed for anyone using a screen reader.
+ *
+ * Found by the accessibility tests added alongside this -- `tsc` flagged it
+ * the first time any code tried to associate a label with an input.
+ */
+export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
   return (
     <label className={cn("mb-1.5 block text-sm font-medium text-[var(--text-secondary)]", className)} {...props} />
   );

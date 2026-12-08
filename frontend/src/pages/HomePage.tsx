@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
@@ -360,6 +360,14 @@ export default function HomePage() {
         */}
         <footer className="mt-24 flex flex-col gap-2 border-t border-[var(--border)] pt-6 text-sm text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
           <span>© 2026 Interview Assistant</span>
+          <span className="flex items-center gap-4">
+            <Link className="hover:text-[var(--text)]" to="/privacy">
+              Privacy
+            </Link>
+            <Link className="hover:text-[var(--text)]" to="/terms">
+              Terms
+            </Link>
+          </span>
           <span className="tabular text-xs">Five engines · 0–100 · no combined score</span>
         </footer>
       </main>
