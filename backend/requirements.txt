@@ -41,6 +41,11 @@ numpy>=1.26.0
 # and models/platform_schemas.py uses EmailStr, so app.py will not import
 # without it.
 PyJWT>=2.8.0
+# Argon2id for new password hashes. bcrypt stays for verifying hashes written
+# before the migration -- services/auth_service/security.py reads the format
+# from the hash itself and upgrades on next login, so there is no migration to
+# run and no state to get wrong.
+argon2-cffi>=23.1.0
 bcrypt>=4.1.0
 email-validator>=2.1.0
 
