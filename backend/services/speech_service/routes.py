@@ -6,6 +6,7 @@ Location: backend/services/speech_service/routes.py
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, WebSocket, Query
 
 from utils.uploads import read_audio_upload, safe_filename
+from utils.ws_guard import admit, release
 from typing import Optional
 from pydantic import BaseModel
 import logging
@@ -127,7 +128,25 @@ async def websocket_speech_stream(
     ws.send(audioBlob);
     ```
     """
-    await streaming_handler.handle_connection(websocket, session_id)
+    # Admission control before accept(). WebSockets never reach the HTTP rate
+    # limiter -- Starlette's BaseHTTPMiddleware only sees the "http" scope --
+    # so without this the endpoint had no origin check, no connection cap, and
+    # silently clobbered a live session when two clients quoted the same id.
+    # See utils/ws_guard.py.
+    from app import ALLOWED_ORIGINS  # imported here to avoid a circular import
+
+    if not await admit(
+        websocket, ALLOWED_ORIGINS, session_id, streaming_handler.active_sessions
+    ):
+        return
+
+    try:
+        await streaming_handler.handle_connection(websocket, session_id)
+    finally:
+        # Must run even when the handler raises, or the counters only climb and
+        # the endpoint stops accepting anyone -- a self-inflicted outage that
+        # looks exactly like the attack this guards against.
+        release(websocket)
 
 
 # =============================================================================
