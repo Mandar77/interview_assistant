@@ -28,6 +28,7 @@ from services.auth_service.password_policy import (
 from services.auth_service.security import (
     create_access_token,
     hash_password,
+    needs_rehash,
     verify_password,
 )
 
@@ -117,8 +118,26 @@ async def login(req: LoginRequest):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     user_doc = matches[0]
-    if not verify_password(req.password, user_doc.get("password_hash", "")):
+    stored_hash = user_doc.get("password_hash", "")
+    if not verify_password(req.password, stored_hash):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    # Transparent upgrade to Argon2id. Login is the only moment the plaintext
+    # exists, so it is the only moment a stored hash can be re-derived -- the
+    # alternative is forcing every existing user through a password reset for
+    # an improvement they did not ask for and cannot see.
+    #
+    # Deliberately best-effort: a failure to persist the upgraded hash must not
+    # fail a login that already succeeded. The old hash stays valid and the
+    # next login tries again.
+    if needs_rehash(stored_hash):
+        try:
+            await repo.update(
+                USERS, user_doc["id"], {"password_hash": hash_password(req.password)}
+            )
+            logger.info("password hash upgraded", extra={"user_id": user_doc["id"]})
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("password hash upgrade failed: %s", type(exc).__name__)
 
     token = create_access_token(
         user_doc["id"], user_doc["role"], user_doc.get("org_id")

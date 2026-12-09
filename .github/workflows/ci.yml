@@ -95,6 +95,13 @@ jobs:
         working-directory: backend
         run: python tests/test_ssrf.py
 
+      # If bcrypt verification ever breaks, every account created before the
+      # Argon2id migration is locked out at once, with no symptom until users
+      # complain.
+      - name: Password hashing and migration tests
+        working-directory: backend
+        run: python tests/test_password_hashing.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
