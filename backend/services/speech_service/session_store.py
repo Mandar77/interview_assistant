@@ -9,6 +9,8 @@ import os
 from typing import Dict, Optional, List, Any
 from datetime import datetime
 from pathlib import Path
+
+from utils.safe_paths import safe_path_in
 import aiofiles
 
 logger = logging.getLogger(__name__)
@@ -34,8 +36,16 @@ class SessionStore:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
     
     def _get_session_path(self, session_id: str) -> Path:
-        """Get file path for a session."""
-        return self.storage_dir / f"{session_id}.json"
+        """Get the file path for a session, refusing anything that escapes.
+
+        This used to be a bare `storage_dir / f"{session_id}.json"`, with
+        session_id arriving unvalidated from a WebSocket query parameter and
+        two form fields -- an arbitrary file write and read. Note that
+        pathlib's `/` DISCARDS the left side when the right is absolute, so
+        "/etc/passwd" did not merely walk out of the directory, it left it
+        entirely. See utils/safe_paths.py.
+        """
+        return safe_path_in(self.storage_dir, session_id, ".json")
     
     async def save_session(self, session_id: str, data: Dict[str, Any]) -> bool:
         """Save session data."""
