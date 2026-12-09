@@ -115,6 +115,12 @@ jobs:
         working-directory: backend
         run: python tests/test_websocket_guard.py
 
+      # pathlib's / discards the base when the right side is absolute, so a
+      # guard that only strips ".." looks correct and is not.
+      - name: Path traversal tests
+        working-directory: backend
+        run: python tests/test_path_traversal.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

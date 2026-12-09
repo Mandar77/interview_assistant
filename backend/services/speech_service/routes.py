@@ -6,6 +6,7 @@ Location: backend/services/speech_service/routes.py
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, WebSocket, Query
 
 from utils.uploads import read_audio_upload, safe_filename
+from utils.safe_paths import UnsafeIdentifier, validate_identifier
 from utils.ws_guard import admit, release
 from typing import Optional
 from pydantic import BaseModel
@@ -134,6 +135,14 @@ async def websocket_speech_stream(
     # silently clobbered a live session when two clients quoted the same id.
     # See utils/ws_guard.py.
     from app import ALLOWED_ORIGINS  # imported here to avoid a circular import
+
+    # The session id becomes a filename. Reject anything that is not a plain
+    # identifier before it reaches the store -- see utils/safe_paths.py.
+    try:
+        validate_identifier(session_id, kind="session id")
+    except UnsafeIdentifier as exc:
+        await websocket.close(code=1008, reason=str(exc)[:120])
+        return
 
     if not await admit(
         websocket, ALLOWED_ORIGINS, session_id, streaming_handler.active_sessions
