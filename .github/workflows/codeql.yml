@@ -1,0 +1,70 @@
+# Static analysis.
+# Location: .github/workflows/codeql.yml
+#
+# The audit listed SAST as open. CodeQL is free on public repositories and is
+# the one scanner that understands data flow rather than matching patterns --
+# it can follow a value from a request parameter into a sink, which is how the
+# SSRF in the culture crawler would have been found by a machine rather than
+# by reading the code.
+#
+# Two triggers, each doing a different job:
+#   * pull_request  - catches a new finding before it lands.
+#   * schedule      - catches findings from rules added AFTER code merged.
+#     A scanner only knows what it knew on the day it ran, so code that was
+#     clean in December is not necessarily clean in March.
+#
+# Deliberately NOT blocking merges. CodeQL on a Python web app produces
+# findings that need a human to judge, and a gate that fires on judgement calls
+# gets routed around within a week. Results land in the Security tab.
+
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Mondays, offset from the hour because everyone schedules on the hour and
+    # the runner queue is shorter at 17 past.
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # required to upload results to the Security tab
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both halves of the app. javascript-typescript covers the React
+        # frontend; python covers the FastAPI backend, which is where the
+        # interesting sinks are.
+        language: [python, javascript-typescript]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          # security-extended adds rules with a higher false-positive rate.
+          # Worth it here precisely because this job does not block merges:
+          # the cost of a false positive is someone reading it and dismissing
+          # it, not a blocked release.
+          queries: security-extended
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
