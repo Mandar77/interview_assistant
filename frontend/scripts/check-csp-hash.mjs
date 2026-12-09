@@ -16,10 +16,12 @@ const headers = readFileSync("public/_headers", "utf8");
 
 // Case-insensitive, and tolerant of attributes on the opening tag.
 // CodeQL (js/bad-tag-filter) flagged the original /<script>/ as not matching
-// <SCRIPT>. Vite emits lowercase today, so this was not broken -- but a tag
+// <SCRIPT>, then that the end-tag half missed </script bar>. HTML5 allows
+// attributes in an end tag and ignores them, so that really is a valid close.
+// Vite emits neither form today, so this was not broken -- but a tag
 // matcher that silently finds nothing is the wrong failure mode for a check
 // whose whole job is noticing that something changed.
-const inline = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)]
+const inline = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)]
   // Only truly inline scripts: one with a src= has no body to hash.
   .filter((m) => !/\bsrc\s*=/i.test(m[0].slice(0, m[0].indexOf(">"))))
   .map((m) => m[1]);
