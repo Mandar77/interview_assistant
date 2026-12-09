@@ -89,6 +89,12 @@ jobs:
         working-directory: backend
         run: python tests/test_sql_repository.py
 
+      # The redirect cases are the point: validating only the submitted URL
+      # and then following redirects automatically is the common half-fix.
+      - name: SSRF guard tests
+        working-directory: backend
+        run: python tests/test_ssrf.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

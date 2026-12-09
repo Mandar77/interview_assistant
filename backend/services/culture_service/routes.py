@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from models.platform_schemas import PublicUser
 from services.auth_service.dependencies import get_employer_user
 from services.culture_service.crawler import CultureStore, crawl_culture
+from utils.safe_fetch import UnsafeUrl, assert_safe_url
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,13 @@ class QueryRequest(BaseModel):
 @router.post("/crawl")
 async def crawl(req: CrawlRequest, user: PublicUser = Depends(get_employer_user)):
     """Crawl the org's public culture pages and build a per-org vector store."""
+    # Validate before crawling so an unsafe URL is a clear 400 rather than an
+    # empty crawl the caller has to guess about.
+    try:
+        assert_safe_url(req.root_url)
+    except UnsafeUrl as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
     chunks, sources = crawl_culture(req.root_url, max_pages=req.max_pages)
     if not chunks:
         raise HTTPException(
