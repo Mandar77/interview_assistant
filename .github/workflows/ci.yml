@@ -109,6 +109,12 @@ jobs:
         working-directory: backend
         run: python tests/test_prompt_injection.py
 
+      # WebSockets never reach the HTTP rate limiter, so these are the only
+      # protections that endpoint has.
+      - name: WebSocket admission tests
+        working-directory: backend
+        run: python tests/test_websocket_guard.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
