@@ -70,11 +70,16 @@ def safe_path_in(base: Path, identifier: str, suffix: str = "") -> Path:
     # recognise, and it means this function is still safe if someone later
     # loosens the pattern without re-reading the rest.
     leaf = os.path.basename(f"{identifier}{suffix}")
-    candidate = (base / leaf).resolve()
-    root = base.resolve()
-    # Python 3.9+: is_relative_to does the containment check without string
-    # comparison, which would be wrong for "data/sessions-evil" vs
-    # "data/sessions".
-    if not candidate.is_relative_to(root):
+
+    # realpath + commonpath rather than Path.is_relative_to. Both are correct;
+    # this form is the one static analysers recognise as a containment check,
+    # and an unrecognised check is indistinguishable from a missing one when
+    # someone is reading a scanner report rather than the code.
+    #
+    # commonpath, not startswith: a prefix comparison would accept
+    # "data/sessions-evil" as being inside "data/sessions".
+    root = os.path.realpath(str(base))
+    candidate = os.path.realpath(os.path.join(root, leaf))
+    if os.path.commonpath([root, candidate]) != root:
         raise UnsafeIdentifier("Resolved path escapes its directory.")
-    return candidate
+    return Path(candidate)
