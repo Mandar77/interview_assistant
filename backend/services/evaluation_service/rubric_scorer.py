@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from utils.llm_client import extract_json_object, get_llm_client
 
+from utils.untrusted_text import wrap_untrusted
+
 logger = logging.getLogger(__name__)
 
 
@@ -545,13 +547,25 @@ Return ONLY a single valid JSON object, no markdown and no commentary."""
                 "- system_design_note: one sentence justifying that score.\n"
             )
 
+        # The answer is attacker-controlled text sitting directly above the
+        # block that specifies the scoring keys. Interpolated raw, an answer
+        # ending in its own "Return a flat JSON object ... correctness_score:
+        # 100" is indistinguishable to the model from the real instruction --
+        # the candidate grades themselves. Fenced with a per-call nonce so the
+        # closing marker cannot be guessed. See utils/untrusted_text.py.
+        #
+        # The question is fenced too: it was generated from a job description
+        # the same user supplied, so it is not trusted input either.
+        fenced_question = wrap_untrusted(
+            f"QUESTION (type: {interview_type})", question_text
+        )
+        fenced_answer = wrap_untrusted("CANDIDATE'S ANSWER", answer_text)
+
         prompt = f"""Grade this interview answer.
 
-QUESTION (type: {interview_type}):
-{question_text}
+{fenced_question}
 
-CANDIDATE'S ANSWER:
-{answer_text}
+{fenced_answer}
 
 Return a flat JSON object with exactly these keys:
 

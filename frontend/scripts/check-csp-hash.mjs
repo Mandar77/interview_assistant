@@ -14,7 +14,17 @@ import { readFileSync } from "node:fs";
 const html = readFileSync("dist/index.html", "utf8");
 const headers = readFileSync("public/_headers", "utf8");
 
-const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+// Case-insensitive, and tolerant of attributes on the opening tag.
+// CodeQL (js/bad-tag-filter) flagged the original /<script>/ as not matching
+// <SCRIPT>, then that the end-tag half missed </script bar>. HTML5 allows
+// attributes in an end tag and ignores them, so that really is a valid close.
+// Vite emits neither form today, so this was not broken -- but a tag
+// matcher that silently finds nothing is the wrong failure mode for a check
+// whose whole job is noticing that something changed.
+const inline = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)]
+  // Only truly inline scripts: one with a src= has no body to hash.
+  .filter((m) => !/\bsrc\s*=/i.test(m[0].slice(0, m[0].indexOf(">"))))
+  .map((m) => m[1]);
 if (inline.length !== 1) {
   console.error(`Expected exactly 1 inline script in dist/index.html, found ${inline.length}.`);
   console.error("If that is intentional, add each one's hash to public/_headers.");

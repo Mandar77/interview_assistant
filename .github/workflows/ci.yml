@@ -102,6 +102,13 @@ jobs:
         working-directory: backend
         run: python tests/test_password_hashing.py
 
+      # Asserts containment properties, not model behaviour: the fence cannot
+      # be closed from inside, the nonce is unpredictable, the framing is on
+      # both sides. No test can assert that an LLM obeys the framing.
+      - name: Prompt-injection containment tests
+        working-directory: backend
+        run: python tests/test_prompt_injection.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

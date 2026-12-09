@@ -18,6 +18,7 @@ from models.schemas import (
 )
 from utils.llm_client import extract_json_object, get_llm_client
 from services.question_service.skill_parser import parse_job_description
+from utils.untrusted_text import wrap_untrusted
 
 logger = logging.getLogger(__name__)
 
@@ -281,11 +282,16 @@ def build_generation_prompt(
 
     jd = (job_description or "").strip()
     if jd:
-        excerpt = jd[:JD_EXCERPT_CHARS]
+        # Triple quotes were the old fence, and a job description containing
+        # triple quotes closes it -- at which point the rest of the JD is read as
+        # instructions. Nonce-fenced now; see utils/untrusted_text.py.
         sections.append(
-            "JOB DESCRIPTION (ground your questions in these specifics — the "
-            "systems, the scale, the domain):\n"
-            f"\"\"\"\n{excerpt}\n\"\"\""
+            wrap_untrusted(
+                "JOB DESCRIPTION (ground your questions in these specifics - the "
+                "systems, the scale, the domain)",
+                jd,
+                max_chars=JD_EXCERPT_CHARS,
+            )
         )
 
     sections.append(prompt)
