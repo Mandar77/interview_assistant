@@ -35,6 +35,7 @@ Two layers, because either alone has a gap:
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -62,7 +63,14 @@ def validate_identifier(value: str, *, kind: str = "identifier") -> str:
 def safe_path_in(base: Path, identifier: str, suffix: str = "") -> Path:
     """Build `base/identifier+suffix`, guaranteed to stay inside `base`."""
     validate_identifier(identifier, kind="session id")
-    candidate = (base / f"{identifier}{suffix}").resolve()
+
+    # basename() is a no-op after validation -- the allow-list already excludes
+    # every separator. It is kept for two reasons: it states "only the filename
+    # component is used" in a form both a reader and a static analyser
+    # recognise, and it means this function is still safe if someone later
+    # loosens the pattern without re-reading the rest.
+    leaf = os.path.basename(f"{identifier}{suffix}")
+    candidate = (base / leaf).resolve()
     root = base.resolve()
     # Python 3.9+: is_relative_to does the containment check without string
     # comparison, which would be wrong for "data/sessions-evil" vs
