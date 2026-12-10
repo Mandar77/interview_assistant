@@ -126,5 +126,17 @@ Two more found along the way, neither of which was on the original list:
 | Token revocation | **Closed.** Logout was client-only; a "signed out" token stayed valid for its full hour. Now stamps `tokens_valid_after` on the user record, which is already loaded to authenticate every request — so revocation costs no extra query, no denylist and no cleanup job. |
 | Restore drill | Supabase PITR covers the backup; the drill is a calendar item, not code. |
 | SPF/DKIM/DMARC | Needs a domain. |
-| 66 CodeQL alerts | Triaged in [CODEQL_TRIAGE.md](CODEQL_TRIAGE.md). Mostly false positives from unmodelled custom sanitisers; four `stack-trace-exposure` findings are genuinely still owed a look. |
-| Lighthouse thresholds | Guesses until the first nightly run. |
+| 63 CodeQL alerts | Triaged in [CODEQL_TRIAGE.md](CODEQL_TRIAGE.md). False positives from sanitisers CodeQL does not model — `safe_path_in`, `redact`, `assert_safe_url`. Closing them properly needs custom sanitiser models, not code changes. The `stack-trace-exposure` findings that were owed a trace have been traced: two were real and are fixed, the one remaining is the deliberate `/readyz` allow-list. |
+
+## 9. Done, for the record
+
+Closed since this document was written, with the measurement that proved it:
+
+| | |
+|---|---|
+| Lighthouse budgets | Calibrated against three consistent runs. Accessibility and SEO are **1.00** — they were 0.90 and 0.86 before the audit found two contrast failures, an unlabelled slider and a missing `robots.txt`. |
+| Load-test thresholds | Calibrated. They had been copied from the production SLO and left two orders of magnitude of slack against a measured 1.09 ms p95. |
+| Token revocation | Logout now invalidates server-side. Verified against production. |
+| Rate limiting | Was breaking the test suites and the load test. Now disableable outside production. |
+
+The contrast correction is worth singling out: **this project's own audit reported zero failures and was wrong**, because it measured text against the nearest opaque ancestor rather than compositing the translucent layer actually behind it. Recorded in [design-audit/QA.md](../design-audit/QA.md).
