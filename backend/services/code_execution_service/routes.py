@@ -5,6 +5,8 @@ Location: backend/services/code_execution_service/routes.py
 """
 
 from fastapi import APIRouter, HTTPException
+
+from utils.errors import internal_error
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import logging
@@ -177,7 +179,7 @@ def execute_code_endpoint(request: ExecuteCodeRequest):
         logger.error(f"Code execution failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Execution failed: {str(e)}")
+        raise internal_error(e, "Execution failed")
 
 
 @router.post("/execute-tests", response_model=TestResultResponse)
@@ -227,7 +229,7 @@ def execute_with_tests_endpoint(request: ExecuteWithTestsRequest):
         logger.error(f"Test execution failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Test execution failed: {str(e)}")
+        raise internal_error(e, "Test execution failed")
 
 
 @router.post("/analyze-complexity", response_model=ComplexityResponse)
@@ -261,7 +263,7 @@ def analyze_complexity_endpoint(request: AnalyzeComplexityRequest):
         logger.error(f"Complexity analysis failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        raise internal_error(e, "Analysis failed")
 
 
 @router.post("/evaluate", response_model=CodeEvaluationResponse)
@@ -346,7 +348,7 @@ def evaluate_code_endpoint(request: EvaluateCodeRequest):
         logger.error(f"Code evaluation failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Evaluation failed: {str(e)}")
+        raise internal_error(e, "Evaluation failed")
 
 
 @router.get("/supported-languages")

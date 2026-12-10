@@ -5,6 +5,8 @@ Location: backend/services/speech_service/routes.py
 
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, WebSocket, Query
 
+from utils.errors import internal_error
+
 from utils.uploads import read_audio_upload, safe_filename
 from utils.safe_paths import UnsafeIdentifier, validate_identifier
 from utils.ws_guard import admit, release
@@ -314,7 +316,7 @@ async def transcribe_audio(
         
     except Exception as e:
         logger.error(f"Transcription failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Transcription failed: {str(e)}")
+        raise internal_error(e, "Transcription failed")
 
 
 @router.post("/analyze", response_model=FullAnalysisResponse)
@@ -382,7 +384,7 @@ async def analyze_audio(
         logger.error(f"Analysis failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        raise internal_error(e, "Analysis failed")
 
 
 @router.post("/analyze-text", response_model=LanguageMetricsResponse)
@@ -397,7 +399,7 @@ def analyze_text_only(request: TextAnalysisRequest):
         
     except Exception as e:
         logger.error(f"Text analysis failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        raise internal_error(e, "Analysis failed")
 
 
 @router.post("/speech-metrics")
@@ -409,7 +411,7 @@ def get_speech_metrics_from_transcription(transcription: dict):
         
     except Exception as e:
         logger.error(f"Speech metrics computation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 # =============================================================================

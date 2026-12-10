@@ -4,6 +4,8 @@ Location: backend/services/feedback_service/routes.py
 """
 
 from fastapi import APIRouter, HTTPException
+
+from utils.errors import internal_error
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import logging
@@ -154,7 +156,7 @@ def generate_feedback(request: FeedbackRequest):
         logger.error(f"Feedback generation failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Feedback generation failed: {str(e)}")
+        raise internal_error(e, "Feedback generation failed")
 
 
 @router.post("/generate-quick")
@@ -207,7 +209,7 @@ def generate_quick_feedback(request: QuickFeedbackRequest):
         
     except Exception as e:
         logger.error(f"Quick feedback generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 @router.post("/session-summary")
@@ -287,7 +289,7 @@ async def generate_session_summary(request: SessionFeedbackRequest):
         raise
     except Exception as e:
         logger.error(f"Session summary generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 @router.get("/tips/{category}")

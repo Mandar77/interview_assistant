@@ -4,6 +4,8 @@ Location: backend/services/question_service/routes.py
 """
 
 from fastapi import APIRouter, HTTPException
+
+from utils.errors import internal_error
 from fastapi.responses import StreamingResponse
 from typing import List, Optional, AsyncGenerator
 from pydantic import BaseModel, Field
@@ -213,7 +215,7 @@ async def parse_skills(input_data: JobDescriptionInput):
         
     except Exception as e:
         logger.error(f"Skill parsing failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Skill parsing failed: {str(e)}")
+        raise internal_error(e, "Skill parsing failed")
 
 
 @router.post("/generate", response_model=QuestionGenerationResponse)
@@ -241,7 +243,7 @@ def generate_interview_questions(request: QuestionRequest):
         
     except Exception as e:
         logger.error(f"Question generation failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Question generation failed: {str(e)}")
+        raise internal_error(e, "Question generation failed")
 
 
 @router.post("/generate-stream")
@@ -306,7 +308,7 @@ def generate_single_question(request: SingleQuestionRequest):
         raise
     except Exception as e:
         logger.error(f"Single question generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 @router.post("/generate-adaptive", response_model=QuestionGenerationResponse)
@@ -335,7 +337,7 @@ def generate_adaptive_questions(request: AdaptiveQuestionRequest):
         
     except Exception as e:
         logger.error(f"Adaptive question generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 @router.get("/types")

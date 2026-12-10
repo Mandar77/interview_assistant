@@ -8,6 +8,8 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
+
+from utils.errors import internal_error
 from pydantic import BaseModel
 
 from models.platform_schemas import PublicUser
@@ -38,7 +40,7 @@ async def crawl(req: CrawlRequest, user: PublicUser = Depends(get_employer_user)
     try:
         assert_safe_url(req.root_url)
     except UnsafeUrl as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise internal_error(exc, "Request", 400)
 
     chunks, sources = crawl_culture(req.root_url, max_pages=req.max_pages)
     if not chunks:
