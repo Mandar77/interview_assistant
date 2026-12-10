@@ -25,6 +25,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from utils.safe_fetch import safe_get
+from utils.safe_paths import safe_dir_in
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,11 @@ class CultureStore:
 
     def __init__(self, org_id: str):
         self.org_id = org_id
-        self.dir = CULTURE_DIR / org_id
+        # org_id arrives from a JWT claim. Server-assigned today, but a token
+        # was forgeable in this codebase within living memory, and mkdir below
+        # uses parents=True -- so an unchecked traversal would CREATE the
+        # directory it escapes into.
+        self.dir = safe_dir_in(CULTURE_DIR, org_id, kind="organization id")
         self.dir.mkdir(parents=True, exist_ok=True)
         self.chunks_path = self.dir / "chunks.txt"
         self.index_path = self.dir / "index.faiss"
