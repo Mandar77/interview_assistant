@@ -96,17 +96,34 @@ rather than a bill — addressed by 1.1/1.2.
 
 ---
 
-## 7. Not examined
+## 7. Previously not examined — now done
 
-Honest list of what this audit never looked at:
+Every surface this section once listed as unreviewed has been looked at, and
+four of the six held real vulnerabilities.
 
-- Prompt injection: the job description is attacker-controlled text fed to an
-  LLM (OWASP LLM01)
-- SSRF on the culture crawler, which fetches a user-supplied URL
-- WebSocket authentication and origin checking
-- Upload validation in `speech_service`
-- Lighthouse and Core Web Vitals
-- Email deliverability (SPF/DKIM/DMARC) if invites are ever sent for real
+| Surface | Outcome |
+|---|---|
+| **SSRF** on the culture crawler | **Real.** A *readable* SSRF — unvalidated URL, response returned to the caller. Fixed with resolved-IP checks and per-redirect-hop revalidation. 21 tests. |
+| **Upload validation** in `speech_service` | **Real.** `await audio.read()` with no cap — an OOM kill on a 512 MB instance. Now capped while reading; format from magic bytes, not filename. |
+| **Prompt injection** (LLM01) | **Real.** The answer was interpolated raw above the scoring keys — a candidate could grade themselves. Nonce-fenced. Reduces, does not eliminate. 17 tests. |
+| **WebSocket** auth and origin | **Real.** No origin check, no cap, and a duplicate session id silently clobbered a live one. WebSockets never reach the HTTP rate limiter. 17 tests. |
+| **Lighthouse / Core Web Vitals** | Budgets added to the nightly run. Thresholds not yet calibrated against a real run — see `perf/lighthouse.md`. |
+| **Email deliverability** (SPF/DKIM/DMARC) | **Still open.** Needs a domain, which this deployment does not have. |
 
-Each is a real surface. None was reviewed, and saying so is more useful than a
-clean-looking report.
+Two more found along the way, neither of which was on the original list:
+
+- **Arbitrary file write** via `session_id` in three places. `pathlib`'s `/`
+  *discards the base* when the right side is absolute, so stripping `..` is
+  not enough. 20 tests.
+- **A ReDoS in the prompt-injection fix itself**, caught by CodeQL on its
+  first run. Quadratic on attacker-controlled input.
+
+## 8. Still open
+
+| Item | Why it is still open |
+|---|---|
+| JWT in `localStorage` | A cookie refactor touches the whole auth flow. Doing it badly is worse than the documented status quo. |
+| Restore drill | Supabase PITR covers the backup; the drill is a calendar item, not code. |
+| SPF/DKIM/DMARC | Needs a domain. |
+| 66 CodeQL alerts | Triaged in [CODEQL_TRIAGE.md](CODEQL_TRIAGE.md). Mostly false positives from unmodelled custom sanitisers; four `stack-trace-exposure` findings are genuinely still owed a look. |
+| Lighthouse thresholds | Guesses until the first nightly run. |
