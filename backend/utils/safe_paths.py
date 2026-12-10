@@ -83,3 +83,19 @@ def safe_path_in(base: Path, identifier: str, suffix: str = "") -> Path:
     if os.path.commonpath([root, candidate]) != root:
         raise UnsafeIdentifier("Resolved path escapes its directory.")
     return Path(candidate)
+
+
+def safe_dir_in(base: Path, identifier: str, *, kind: str = "identifier") -> Path:
+    """Build `base/identifier` as a directory, guaranteed to stay inside `base`.
+
+    Same reasoning as safe_path_in. Separate because a directory is created
+    with mkdir(parents=True), so an unchecked traversal does not merely read or
+    write in the wrong place -- it creates the wrong place first.
+    """
+    validate_identifier(identifier, kind=kind)
+    leaf = os.path.basename(identifier)
+    root = os.path.realpath(str(base))
+    candidate = os.path.realpath(os.path.join(root, leaf))
+    if os.path.commonpath([root, candidate]) != root:
+        raise UnsafeIdentifier("Resolved path escapes its directory.")
+    return Path(candidate)

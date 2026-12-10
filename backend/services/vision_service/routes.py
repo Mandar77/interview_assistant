@@ -5,6 +5,12 @@ Location: backend/services/vision_service/routes.py
 """
 
 from fastapi import APIRouter, HTTPException
+
+from utils.safe_paths import (
+    UnsafeIdentifier,
+    safe_path_in,
+    validate_identifier,
+)
 from pydantic import BaseModel
 from typing import List, Optional, Dict
 import logging
@@ -132,8 +138,18 @@ async def capture_screenshot(request: ScreenCaptureRequest):
         
         # Generate filename
         timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-        filename = f"{request.session_id}_{request.question_id}_{timestamp}.png"
-        filepath = SCREENSHOT_DIR / filename
+        # Both ids come from the request body. Unvalidated, "../../x" or an
+        # absolute path writes the PNG outside SCREENSHOT_DIR -- and pathlib's
+        # / discards the base entirely for an absolute right-hand side. See
+        # utils/safe_paths.py.
+        try:
+            safe_session = validate_identifier(request.session_id, kind="session id")
+            safe_question = validate_identifier(request.question_id, kind="question id")
+        except UnsafeIdentifier as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        filepath = safe_path_in(
+            SCREENSHOT_DIR, f"{safe_session}_{safe_question}_{timestamp}", ".png"
+        )
         
         # Save image
         with open(filepath, "wb") as f:

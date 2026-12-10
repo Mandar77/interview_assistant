@@ -74,10 +74,27 @@ _REDACTIONS = (
 )
 
 
+# Anything that can end a log line or move a cursor. A user-supplied string
+# containing a newline can forge a complete, plausible log entry -- CodeQL
+# calls this py/log-injection and flagged 42 call sites here.
+#
+# The JSON formatter already escapes these, so production was not forgeable.
+# The readable format used in development is, and "it is only a problem in the
+# format we read with our own eyes" is a strange line to draw: dev logs are
+# where an incident gets reconstructed. Stripping once here covers both
+# formats and every call site, rather than asking each logging call to
+# remember.
+_CONTROL = re.compile(r"[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def redact(text: str) -> str:
     for pattern, replacement in _REDACTIONS:
         text = pattern.sub(replacement, text)
-    return text
+    # U+2028/U+2029 are line terminators in JavaScript, so a log viewed in a
+    # JS-based tool can be split on them even though Python does not treat
+    # them as newlines.
+    text = text.replace("\u2028", " ").replace("\u2029", " ")
+    return _CONTROL.sub(" ", text)
 
 
 class JsonFormatter(logging.Formatter):
