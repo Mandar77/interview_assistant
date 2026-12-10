@@ -190,7 +190,7 @@ export default function HomePage() {
                     <p className="truncate text-xs text-[var(--text-muted)]">{m.signal}</p>
                   </div>
                   {m.critical ? (
-                    <span className="shrink-0 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2 py-0.5 text-2xs font-medium uppercase tracking-wide text-[var(--accent)]">
+                    <span className="shrink-0 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2 py-0.5 text-2xs font-medium uppercase tracking-wide text-[var(--accent-on-soft)]">
                       Critical
                     </span>
                   ) : (
@@ -273,7 +273,7 @@ export default function HomePage() {
                     onClick={() => setInterviewType(t.value)}
                     className={`flex flex-col items-center gap-2 rounded-[var(--radius-panel)] border px-3 py-4 transition-[background-color,border-color,color,box-shadow,transform] ${
                       active
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]"
                         : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
                     }`}
                   >
@@ -316,15 +316,29 @@ export default function HomePage() {
 
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <label className="text-sm font-medium text-[var(--text-secondary)]">Questions</label>
+                {/* htmlFor/id: there was a <label> here but nothing tied it to
+                    the input, so the slider announced only its value -- "3" --
+                    with no indication of what it controls. Lighthouse caught
+                    it; the axe tests cover the UI primitives and this is a raw
+                    input on a page. */}
+                <label
+                  htmlFor="num-questions"
+                  className="text-sm font-medium text-[var(--text-secondary)]"
+                >
+                  Questions
+                </label>
                 <span className="font-mono text-sm font-semibold text-[var(--accent)]">{numQuestions}</span>
               </div>
               <input
+                id="num-questions"
                 type="range"
                 min={1}
                 max={5}
                 value={numQuestions}
                 onChange={(e) => setNumQuestions(Number(e.target.value))}
+                // A range reads as a bare number to a screen reader. aria-valuetext
+                // gives it the words the sighted labels below already provide.
+                aria-valuetext={`${numQuestions} question${numQuestions === 1 ? "" : "s"}`}
                 className="mt-2.5 w-full cursor-pointer accent-[var(--accent)]"
               />
               <div className="mt-1.5 flex justify-between text-2xs text-[var(--text-muted)]">

@@ -179,7 +179,7 @@ export default function AnalyticsDashboard() {
       <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-4">
         <div className="bg-grid pointer-events-none fixed inset-0 opacity-50" />
         <Card elevated className="relative w-full max-w-md px-8 py-10 text-center animate-scale-in">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
             <BarChart3 size={22} />
           </div>
           <h1 className="text-xl font-semibold text-[var(--text)]">Sign in to see your progress</h1>

@@ -37,7 +37,7 @@ export default function CultureScraper() {
   return (
     <AppShell nav={EMPLOYER_NAV} title="Culture Scraper" maxWidth="max-w-3xl">
       <div className="mb-6 flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent)]">
+        <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
           <Sparkles size={18} />
         </div>
         <div>

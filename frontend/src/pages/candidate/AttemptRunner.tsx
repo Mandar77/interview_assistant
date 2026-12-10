@@ -79,7 +79,7 @@ export default function AttemptRunner() {
       <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-4">
         <div className="bg-grid pointer-events-none fixed inset-0 opacity-50" />
         <div className="relative w-full max-w-md rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-lg)] animate-scale-in">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-panel)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
             <ShieldCheck size={22} />
           </div>
           <h1 className="text-xl font-semibold text-[var(--text)]">Secure assessment</h1>

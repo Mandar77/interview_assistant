@@ -507,7 +507,7 @@ export default function ResultsDashboard() {
             <ol className="space-y-2.5">
               {report.improvement_suggestions.map((s, i) => (
                 <li key={i} className="flex gap-3 text-sm text-[var(--text-secondary)]">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)]">{i + 1}</span>
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-on-soft)]">{i + 1}</span>
                   {s}
                 </li>
               ))}
