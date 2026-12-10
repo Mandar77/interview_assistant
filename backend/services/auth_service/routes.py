@@ -10,6 +10,8 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from utils.errors import internal_error
+
 from db import get_repository
 from models.platform_schemas import (
     LoginRequest,
@@ -67,7 +69,7 @@ async def signup(req: SignupRequest):
     try:
         await validate_password(req.password)
     except PasswordRejected as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise internal_error(exc, "Request", 422)
 
     # Uniqueness checks (email + username).
     if await repo.find(USERS, where={"email": req.email}):

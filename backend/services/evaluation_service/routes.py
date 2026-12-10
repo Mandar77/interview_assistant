@@ -8,7 +8,9 @@ averaging language and delivery into the technical verdict let a fluent but
 wrong answer read as a pass.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
+
+from utils.errors import internal_error
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import logging
@@ -213,7 +215,7 @@ def evaluate_interview_response(request: EvaluationRequest):
         logger.error(f"Evaluation failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Evaluation failed: {str(e)}")
+        raise internal_error(e, "Evaluation failed")
 
 
 @router.post("/evaluate-quick")
@@ -249,7 +251,7 @@ def quick_evaluate(request: QuickEvaluationRequest):
 
     except Exception as e:
         logger.error(f"Quick evaluation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 @router.post("/check-hallucinations", response_model=HallucinationCheckResponse)
@@ -290,7 +292,7 @@ def check_for_hallucinations(request: HallucinationCheckRequest):
 
     except Exception as e:
         logger.error(f"Hallucination check failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 @router.get("/rubric")

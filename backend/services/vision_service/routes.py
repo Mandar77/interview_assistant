@@ -6,6 +6,8 @@ Location: backend/services/vision_service/routes.py
 
 from fastapi import APIRouter, HTTPException
 
+from utils.errors import internal_error
+
 from utils.safe_paths import (
     UnsafeIdentifier,
     safe_path_in,
@@ -114,7 +116,7 @@ def analyze_image(request: AnalyzeImageRequest):
         logger.error(f"Image analysis failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        raise internal_error(e, "Analysis failed")
 
 
 @router.post("/capture-screenshot", response_model=ScreenshotMetadata)
@@ -134,7 +136,7 @@ async def capture_screenshot(request: ScreenCaptureRequest):
             image = Image.open(io.BytesIO(image_bytes))
             width, height = image.size
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Invalid image data: {str(e)}")
+            raise internal_error(e, "Invalid image data", 400)
         
         # Generate filename
         timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
@@ -146,7 +148,7 @@ async def capture_screenshot(request: ScreenCaptureRequest):
             safe_session = validate_identifier(request.session_id, kind="session id")
             safe_question = validate_identifier(request.question_id, kind="question id")
         except UnsafeIdentifier as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise internal_error(exc, "Request", 400)
         filepath = safe_path_in(
             SCREENSHOT_DIR, f"{safe_session}_{safe_question}_{timestamp}", ".png"
         )
@@ -177,7 +179,7 @@ async def capture_screenshot(request: ScreenCaptureRequest):
         logger.error(f"Screenshot capture failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Capture failed: {str(e)}")
+        raise internal_error(e, "Capture failed")
 
 
 @router.post("/critique-diagram", response_model=DiagramCritiqueResponse)
@@ -225,7 +227,7 @@ async def critique_diagram_endpoint(request: ScreenCaptureRequest):
         logger.error(f"Diagram critique failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=f"Critique failed: {str(e)}")
+        raise internal_error(e, "Critique failed")
 
 
 @router.get("/screenshots/{session_id}")
@@ -248,7 +250,7 @@ async def get_session_screenshots(session_id: str):
         
     except Exception as e:
         logger.error(f"Failed to list screenshots: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(e, "Request")
 
 
 @router.get("/health")
