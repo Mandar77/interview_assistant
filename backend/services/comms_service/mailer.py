@@ -10,6 +10,8 @@ the recruiting workflow works end-to-end in dev without credentials.
 from __future__ import annotations
 
 import logging
+
+from utils.observability import request_id_var
 import smtplib
 from email.mime.text import MIMEText
 from typing import Optional
@@ -41,7 +43,21 @@ def send_email(to: str, subject: str, body: str) -> dict:
         return {"status": "sent", "to": to, "subject": subject}
     except Exception as e:  # noqa: BLE001
         logger.error("Email send failed to %s: %s", to, e)
-        return {"status": "error", "to": to, "subject": subject, "error": str(e)}
+        # str(e) from an SMTP failure carries the server hostname, the
+        # provider's own error body, sometimes a credentials path -- and this
+        # dict is returned verbatim to the caller by three different routes
+        # (comms decisions, ATS intake). CodeQL traced all three back here.
+        #
+        # The full exception is logged with the request id already attached by
+        # RequestContextMiddleware; the caller gets the id and the fact that
+        # sending failed, which is all they can act on anyway.
+        return {
+            "status": "error",
+            "to": to,
+            "subject": subject,
+            "error": "Delivery failed.",
+            "reference": request_id_var.get(),
+        }
 
 
 # --- Templated messages -----------------------------------------------------

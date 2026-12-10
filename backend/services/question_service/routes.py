@@ -6,6 +6,7 @@ Location: backend/services/question_service/routes.py
 from fastapi import APIRouter, HTTPException
 
 from utils.errors import internal_error
+from utils.observability import request_id_var
 from fastapi.responses import StreamingResponse
 from typing import List, Optional, AsyncGenerator
 from pydantic import BaseModel, Field
@@ -180,10 +181,19 @@ async def generate_questions_with_progress(
         }, event="complete")
         
     except Exception as e:
-        logger.error(f"Question generation stream error: {e}")
+        # Streamed straight to the browser, so str(e) is as exposed as any
+        # HTTP response body -- it just arrives over SSE instead. Same
+        # treatment as the route handlers: log the traceback, hand back the
+        # request id.
+        logger.error(
+            "question generation stream failed: %s", type(e).__name__, exc_info=e
+        )
         yield format_sse({
             "status": "error",
-            "message": str(e),
+            "message": (
+                "Question generation failed. If this keeps happening, quote "
+                f"reference {request_id_var.get()} when reporting it."
+            ),
             "progress": 0
         }, event="error")
 
