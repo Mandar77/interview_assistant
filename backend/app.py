@@ -10,6 +10,10 @@ Includes WebSocket support for real-time speech streaming.
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from db import get_repository
+
+# Exceptions whose message this service authored and may therefore show to an
+# unauthenticated caller on /readyz. Everything else is reported by type only.
+_SAFE_TO_SURFACE = (RuntimeError,)
 from utils.rate_limit import RateLimitMiddleware
 from utils.error_tracking import init_error_tracking
 from utils.observability import (
@@ -205,10 +209,27 @@ def readiness(response: Response):
     except Exception as exc:  # noqa: BLE001
         # The exception TYPE alone is not actionable -- "RuntimeError" could be
         # unset credentials, a missing table or a rejected key, and the
-        # operator reading this has no logs in front of them. The messages
-        # raised on this path are written to be safe to surface: they name
-        # which setting is wrong and never echo a value or a response body.
-        checks["repository"] = f"error: {type(exc).__name__}: {redact(str(exc))}"
+        # operator reading this has no logs in front of them. So the message is
+        # surfaced, but only for the exceptions raised deliberately on this
+        # path, whose text was written to name the wrong setting and never echo
+        # a value or a response body.
+        #
+        # Anything else gets its type and nothing more. An unexpected exception
+        # carries whatever the library that raised it chose to put in the
+        # string -- a filesystem path, a connection URL, a driver version --
+        # and /readyz is reachable by anyone. CodeQL flagged exactly this
+        # (py/stack-trace-exposure) and was right: the earlier version trusted
+        # every exception to be one of mine.
+        #
+        # The full text is always logged, so nothing is lost for whoever has
+        # the logs.
+        logger.exception("readiness check failed")
+        if isinstance(exc, _SAFE_TO_SURFACE):
+            checks["repository"] = f"error: {type(exc).__name__}: {redact(str(exc))}"
+        else:
+            checks["repository"] = (
+                f"error: {type(exc).__name__} (details in the server log)"
+            )
         ok = False
 
     # The LLM provider is NOT checked. It is a third party on a free tier, and
