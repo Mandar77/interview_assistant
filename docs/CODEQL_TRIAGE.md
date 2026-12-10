@@ -64,11 +64,23 @@ the service indexes SHA-1.
 Both in test files, where `"evil.example.com" in url` is mock-transport
 routing rather than sanitisation.
 
-### `py/stack-trace-exposure` (4 remaining)
+### `py/stack-trace-exposure` — traced, and two were real
 
-`comms_service`, `ats_service`, `question_service`. Data-flow reaching a
-return value. **Not individually traced** — these are the ones still genuinely
-owed a look, and saying so is more useful than implying the list is clean.
+These were listed here as owed a look. They have now had one, and the data
+flow resolved to three distinct sources rather than four separate bugs:
+
+- **`mailer.py` returned `"error": str(e)`** in its delivery record, and that
+  dict is handed to the caller verbatim by three routes (two in
+  `comms_service`, one in `ats_service`). An SMTP failure carries the server
+  hostname, the provider's error body, sometimes a credentials path. **Real,
+  fixed** — the record now carries "Delivery failed." and a request id.
+- **The question-generation SSE stream yielded `"message": str(e)`.** Streamed
+  to the browser is as exposed as any response body; it just arrives over
+  SSE. **Real, fixed** the same way.
+- **`/readyz` in `app.py`** is the deliberate allow-listed case described
+  above: only exceptions this service authored keep their message. CodeQL
+  still reports it because `str(exc)` appears on that branch. Reviewed and
+  intended.
 
 ## What to do with this
 
