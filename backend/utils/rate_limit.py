@@ -29,6 +29,7 @@ means swapping `_Bucket` for Redis and nothing else.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -136,6 +137,34 @@ class _Limiter:
 _limiter = _Limiter()
 
 
+def _limits_enabled() -> bool:
+    """Whether to enforce limits at all.
+
+    Added because the limiter broke things it was never meant to touch. The
+    nightly end-to-end suite generates several interviews in a few minutes and
+    started failing with KeyError: 'questions' -- a 429 body has no questions
+    in it -- and the load test recorded a 59% failure rate on /api/v1/config,
+    which was it measuring this module rather than the server.
+
+    Both are legitimate traffic that happens to look like abuse. A limit with
+    no way to turn it off for a known-good caller is a limit that gets removed
+    entirely the first time it is inconvenient.
+
+    Disabling is refused in production, where the limiter is the only thing
+    standing between an unauthenticated endpoint and a metered upstream.
+    """
+    if os.environ.get("RATE_LIMIT_ENABLED", "true").lower() not in ("false", "0", "no"):
+        return True
+    if os.environ.get("APP_ENV", "").lower() in ("production", "prod"):
+        logger.error(
+            "RATE_LIMIT_ENABLED=false ignored in production: the practice "
+            "endpoints are unauthenticated and call a metered upstream."
+        )
+        return True
+    logger.warning("rate limiting is DISABLED (RATE_LIMIT_ENABLED=false)")
+    return False
+
+
 def _client_key(request: Request) -> str:
     """Identify the caller.
 
@@ -171,7 +200,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         rule = _rule_for(path)
-        if rule is None:
+        if rule is None or not _limits_enabled():
             return await call_next(request)
 
         client = _client_key(request)

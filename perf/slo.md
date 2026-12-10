@@ -63,3 +63,33 @@ pretending otherwise would not create one.
   the fix is a paid instance.
 - **Model quality.** Not a reliability property.
 - **Frontend Core Web Vitals.** Tracked in `design-audit/`, not here.
+
+## Measured, 2026-12-10
+
+First real run of `perf/load-test.js`, against a local uvicorn on a GitHub
+runner with `LLM_PROVIDER=fake`. 4,056 requests over 45 seconds.
+
+| Metric | avg | p90 | p95 | max |
+|---|---|---|---|---|
+| Probes (`/livez`, `/readyz`) | 904 µs | 1.03 ms | 1.09 ms | 3.7 ms |
+| Config (`/api/v1/config`) | 639 µs | 770 µs | 787 µs | 3.29 ms |
+| All requests | 816 µs | 1.00 ms | 1.05 ms | 3.7 ms |
+
+Two things to read correctly:
+
+**These are not the SLO.** The targets above describe what a user experiences
+over the internet against an instance that may be cold. This is a local
+process with no network in the path. The right conclusion is that the
+application layer contributes under a millisecond and essentially all of the
+production latency budget is network, TLS and cold start — not that the app
+is fast for a user.
+
+**The thresholds in the test were recalibrated because of this.** They had
+been copied from the SLO, which left two orders of magnitude of slack: a
+hundredfold regression would still have passed. They are now ~25x the
+measured value, which absorbs runner variance while still failing on an N+1
+query or an accidental synchronous call.
+
+The run also found that 59% of config requests were being rejected — the test
+was measuring the rate limiter, not the server. Limits are now disabled for
+that job via `RATE_LIMIT_ENABLED`, which is refused in production.

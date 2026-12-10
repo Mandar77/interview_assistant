@@ -40,6 +40,12 @@ const configLatency = new Trend("config_latency", true);
 const notFoundRate = new Rate("unexpected_status");
 
 export const options = {
+  // k6's default trend summary is avg/min/med/max/p(90)/p(95) -- no p(99).
+  // The first run of this script crashed in handleSummary with "Cannot read
+  // property 'toFixed' of undefined" for exactly that reason, after the test
+  // itself had finished.
+  summaryTrendStats: ["avg", "min", "med", "p(90)", "p(95)", "p(99)", "max"],
+
   scenarios: {
     // Sustained load at the documented capacity.
     sustained: {
@@ -68,13 +74,25 @@ export const options = {
     http_req_failed: ["rate<0.01"],
     unexpected_status: ["rate<0.01"],
 
-    // Latency, from perf/slo.md.
-    "probe_latency": ["p(95)<150", "p(99)<400"],
-    "config_latency": ["p(95)<400", "p(99)<1000"],
+    // Calibrated against the first real run, not against perf/slo.md.
+    //
+    // That distinction matters. slo.md describes what a USER should
+    // experience in production, over the internet, against a free-tier
+    // instance that may be cold. This test runs against a local uvicorn on
+    // the same machine, where the measured p95 was 1.09ms for probes and
+    // 0.79ms for config. Asserting the production SLO here -- p95 < 150ms --
+    // would leave two orders of magnitude of slack: a hundredfold regression
+    // would still pass, and the gate would be decorative.
+    //
+    // So these are ~25x the measured value: loose enough to absorb the
+    // variance of a shared runner, tight enough that an N+1 query or an
+    // accidental synchronous call shows up as a failure rather than a shrug.
+    "probe_latency": ["p(95)<25", "p(99)<60"],
+    "config_latency": ["p(95)<25", "p(99)<60"],
 
     // A blunt overall ceiling so a pathological tail fails the run even if the
-    // per-class trends happen to pass.
-    http_req_duration: ["p(99)<2000"],
+    // per-class trends happen to pass. Measured p95 1.05ms.
+    http_req_duration: ["p(95)<30", "p(99)<100"],
   },
 };
 
@@ -118,10 +136,11 @@ export function handleSummary(data) {
   const line = (label, metric, unit = "ms") => {
     const v = m[metric] && m[metric].values;
     if (!v) return `  ${label}: not measured`;
-    const p95 = v["p(95)"];
-    const p99 = v["p(99)"];
-    if (p95 === undefined) return `  ${label}: ${JSON.stringify(v).slice(0, 60)}`;
-    return `  ${label}: p95 ${p95.toFixed(0)}${unit}  p99 ${p99.toFixed(0)}${unit}`;
+    // Each percentile is checked on its own. The first version tested only
+    // p95 and then called p99.toFixed(), which threw after the run had
+    // already completed -- losing the summary for a formatting detail.
+    const fmt = (x) => (typeof x === "number" ? `${x.toFixed(1)}${unit}` : "n/a");
+    return `  ${label}: p95 ${fmt(v["p(95)"])}  p99 ${fmt(v["p(99)"])}`;
   };
 
   const failed = m.http_req_failed && m.http_req_failed.values.rate;

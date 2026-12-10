@@ -12,7 +12,14 @@
           "uses-http2",
           "canonical",
           "is-crawlable"
-        ]
+        ],
+        "chromeFlags": [
+          "--no-sandbox",
+          "--disable-dev-shm-usage",
+          "--disable-gpu"
+        ],
+        "maxWaitForFcp": 30000,
+        "maxWaitForLoad": 45000
       }
     },
     "assert": {
