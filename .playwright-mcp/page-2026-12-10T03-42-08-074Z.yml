@@ -1,0 +1,83 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]: Interview Assistant
+    - generic [ref=e8]:
+      - button "Switch to dark mode" [ref=e9]
+      - button "Log in" [ref=e16] [cursor=pointer]
+      - button "Get started" [ref=e17] [cursor=pointer]
+  - main [ref=e20]:
+    - generic [ref=e21]:
+      - generic [ref=e22]:
+        - generic [ref=e23]: Multi-modal assessment
+        - heading "Interview practice that measures what matters." [level=1] [ref=e27]: Interview practice thatmeasures what matters.
+        - paragraph [ref=e28]: Paste a job description and we generate questions grounded in its actual systems and scale. Answers are scored on five independent engines — never averaged into one flattering number.
+      - generic [ref=e29]:
+        - generic [ref=e30]:
+          - heading "Evaluation engines" [level=2] [ref=e31]
+          - generic [ref=e32]: 0–100
+        - list [ref=e33]:
+          - listitem [ref=e34]:
+            - generic [ref=e35]:
+              - paragraph [ref=e36]: Technical correctness
+              - paragraph [ref=e37]: Relevance-gated accuracy
+            - generic [ref=e38]: Critical
+          - listitem [ref=e39]:
+            - generic [ref=e40]:
+              - paragraph [ref=e41]: Language quality
+              - paragraph [ref=e42]: Grammar, clarity, concision
+            - generic [ref=e43]: 0–100
+          - listitem [ref=e44]:
+            - generic [ref=e45]:
+              - paragraph [ref=e46]: Speech delivery
+              - paragraph [ref=e47]: Pace, fillers, pause control
+            - generic [ref=e48]: 0–100
+          - listitem [ref=e49]:
+            - generic [ref=e50]:
+              - paragraph [ref=e51]: Body language
+              - paragraph [ref=e52]: Eye contact, posture, gestures
+            - generic [ref=e53]: 0–100
+          - listitem [ref=e54]:
+            - generic [ref=e55]:
+              - paragraph [ref=e56]: Time management
+              - paragraph [ref=e57]: Use of the allotted time
+            - generic [ref=e58]: 0–100
+    - generic [ref=e59]:
+      - heading "Configure your interview" [level=2] [ref=e60]
+      - paragraph [ref=e61]: We'll extract the skills and generate matching questions.
+      - generic [ref=e62]:
+        - generic [ref=e63]: Job description
+        - textbox "Paste the role description… e.g. Senior Python engineer with FastAPI, PostgreSQL, AWS, and strong system-design skills." [ref=e64]
+      - generic [ref=e65]:
+        - generic [ref=e66]: Interview type
+        - generic [ref=e67]:
+          - button "Technical" [ref=e68]
+          - button "System Design" [ref=e82]
+          - button "Behavioral" [ref=e89]
+          - button "Coding (OA)" [ref=e94]
+      - generic [ref=e98]:
+        - generic [ref=e99]:
+          - generic [ref=e100]: Difficulty
+          - generic [ref=e101]:
+            - button "easy" [ref=e102]
+            - button "medium" [ref=e103]
+            - button "hard" [ref=e104]
+        - generic [ref=e105]:
+          - generic [ref=e106]:
+            - generic [ref=e107]: Questions
+            - generic [ref=e108]: "3"
+          - slider "Questions" [ref=e109] [cursor=pointer]: "3"
+          - generic [ref=e110]:
+            - generic [ref=e111]: Quick
+            - generic [ref=e112]: Standard
+            - generic [ref=e113]: Deep
+      - generic [ref=e114]:
+        - button "Start practice interview" [disabled] [ref=e115]
+        - paragraph [ref=e118]: ≈ 21 min · 3 questions · 7 min each
+    - generic [ref=e119]:
+      - generic [ref=e120]: © 2026 Interview Assistant
+      - generic [ref=e121]:
+        - link "Privacy" [ref=e122] [cursor=pointer]:
+          - /url: /privacy
+        - link "Terms" [ref=e123] [cursor=pointer]:
+          - /url: /terms
+      - generic [ref=e124]: Five engines · 0–100 · no combined score

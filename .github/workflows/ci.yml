@@ -144,11 +144,14 @@ jobs:
       - name: Lint
         run: npx eslint . --max-warnings=0
 
-      # The frontend had zero tests. These cover the score helpers -- which
-      # decide what a candidate reads about their own performance -- and run
-      # axe over the UI primitives. Before the build so a failure costs seconds
-      # rather than a full bundle.
-      - name: Unit and accessibility tests
+      # The frontend had zero tests. These now cover the score helpers (what a
+      # candidate reads about their own performance), axe over the UI
+      # primitives, and the four pages with consequences: the capability gate
+      # and duration estimate on the landing page, question generation and its
+      # failure path in the interview room, and the employer pages that create
+      # records and email candidates. Before the build so a failure costs
+      # seconds rather than a full bundle.
+      - name: Unit, component and accessibility tests
         run: npm test
 
       - name: Build
