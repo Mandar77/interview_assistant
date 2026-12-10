@@ -35,6 +35,30 @@ async def _user_from_credentials(
     doc = await repo.get(USERS_COLLECTION, user_id)
     if not doc:
         return None
+
+    # Revocation, for free.
+    #
+    # Logging out used to be a client-side act: the browser dropped the token
+    # and the token stayed valid for the rest of its hour. On a shared machine
+    # that is the whole point of logging out, undone.
+    #
+    # A denylist of token ids would mean a second lookup on every request. This
+    # compares the token's iat against a timestamp on the user record, which is
+    # ALREADY fetched two lines above -- so revocation costs no extra query, no
+    # new collection and no cleanup job for expired entries.
+    #
+    # The semantics are "sign out everywhere", which is the right default: the
+    # reason to revoke is usually that a token may be somewhere it should not
+    # be, and you rarely know which one.
+    valid_after = doc.get("tokens_valid_after")
+    if valid_after is not None:
+        issued_at = payload.get("iat")
+        # Strict <, so a token minted in the same second as the logout
+        # survives. iat has one-second resolution and the alternative is
+        # invalidating the token the login just issued.
+        if issued_at is None or int(issued_at) < int(valid_after):
+            return None
+
     return PublicUser(
         id=doc["id"],
         email=doc["email"],

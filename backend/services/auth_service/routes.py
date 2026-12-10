@@ -6,6 +6,7 @@ Location: backend/services/auth_service/routes.py
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -145,6 +146,25 @@ async def login(req: LoginRequest):
         user_doc["id"], user_doc["role"], user_doc.get("org_id")
     )
     return TokenResponse(access_token=token, user=_public(user_doc))
+
+
+@router.post("/logout")
+async def logout(user: PublicUser = Depends(get_current_user)):
+    """Invalidate every token issued to the caller before now.
+
+    There was no server-side logout at all: the browser dropped the token and
+    the token remained valid for the rest of its hour.
+
+    This stamps the user record rather than denylisting a token id, so it costs
+    no extra lookup on subsequent requests -- the record is already loaded to
+    authenticate them. It also means "sign out everywhere", which is the right
+    default, because the reason to revoke is usually that a token may be
+    somewhere it should not be and you rarely know which one.
+    """
+    now = int(datetime.now(timezone.utc).timestamp())
+    await get_repository().update(USERS, user.id, {"tokens_valid_after": now})
+    logger.info("tokens revoked", extra={"user_id": user.id})
+    return {"status": "logged_out", "tokens_invalid_before": now}
 
 
 @router.get("/me", response_model=PublicUser)

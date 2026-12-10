@@ -29,7 +29,7 @@ interface AuthState {
     role: UserRole;
     organization_name?: string;
   }) => Promise<PublicUser>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -69,7 +69,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    // Tell the server first, so the token is dead rather than merely
+    // forgotten -- but clear locally regardless of what the server says.
+    // A failed logout request must still log the user out of this browser;
+    // leaving them apparently signed in because the network blipped is the
+    // worse outcome, and the token expires within the hour either way.
+    try {
+      await authApi.logout();
+    } catch {
+      // Already invalid, offline, or the server is down. Nothing to recover.
+    }
     setToken(null);
     setUser(null);
   }, []);

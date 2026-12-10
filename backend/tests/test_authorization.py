@@ -190,6 +190,27 @@ def main():
     r = client.get("/api/v1/assessments", headers=auth(forged))
     check("token signed with the wrong secret is rejected", r.status_code == 401, f"got {r.status_code}")
 
+    print(chr(10) + "[AUTHZ] logout actually revokes")
+    import time
+
+    tok = signup(f"rev-{RUN}@cand.example.com", f"rev{RUN}")
+    check("a fresh token works",
+          client.get("/api/v1/auth/me", headers=auth(tok)).status_code == 200)
+
+    # iat has one-second resolution and the check is a strict <, so a token
+    # minted in the same second as the logout is deliberately spared.
+    time.sleep(1.1)
+    r = client.post("/api/v1/auth/logout", headers=auth(tok))
+    check("logout succeeds", r.status_code == 200, r.text[:80])
+
+    # Before this existed, logout was purely client-side and the token stayed
+    # valid for the rest of its hour -- which on a shared machine is the whole
+    # point of logging out, undone.
+    check("the token is dead afterwards",
+          client.get("/api/v1/auth/me", headers=auth(tok)).status_code == 401)
+    check("logout itself requires a token",
+          client.post("/api/v1/auth/logout").status_code == 401)
+
     print("\n" + "=" * 70)
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
