@@ -76,7 +76,16 @@ async def _in_breach_corpus(password: str) -> Optional[bool]:
     suffix sharing that prefix, and match locally. The full hash never leaves
     this process.
     """
-    digest = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
+    # CodeQL flags this as py/weak-sensitive-data-hashing. SHA-1 here is not
+    # a password hash -- that is Argon2id, in auth_service/security.py.
+    # It is the wire format Have I Been Pwned's range API requires: the
+    # caller sends the first five hex characters of the SHA-1 and matches
+    # the returned suffixes locally. The digest never leaves this process
+    # and is never stored. Using a stronger hash here would simply not
+    # work, because the service indexes SHA-1.
+    digest = hashlib.sha1(  # noqa: S324  # nosec  # codeql[py/weak-sensitive-data-hashing]
+        password.encode("utf-8")
+    ).hexdigest().upper()
     prefix, suffix = digest[:5], digest[5:]
     try:
         async with httpx.AsyncClient(timeout=HIBP_TIMEOUT_SECONDS) as client:
