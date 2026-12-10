@@ -2,16 +2,6 @@
 
 Why these thresholds, and why some are `warn` rather than `error`.
 
-> **The numbers have not been calibrated against a real run.** Lighthouse
-> could not be executed on the machine these were written on, so they are
-> reasoned starting points, not measurements. The first nightly run is what
-> will say whether they are right.
->
-> If a threshold turns out to be wrong, the fix is to change the number in
-> `.lighthouserc.json` and say why here -- not to delete the assertion. A
-> budget that was loosened once with a reason is still a budget; one that
-> was deleted is not.
-
 ## Served by `vite preview`, not from the deployed site
 
 Lighthouse starts the project's own preview server and audits that.
@@ -67,3 +57,46 @@ do not need a browser to be driven.
 What Lighthouse adds on top of those is the page-level picture axe cannot see:
 document structure, bundle weight, layout stability, and whether the entry
 document itself is sound.
+
+## Measured baseline, 2026-12-10
+
+Three runs on a GitHub runner, against `vite preview` serving the production
+bundle. The numbers were consistent across all three.
+
+| Category | Score | Budget |
+|---|---|---|
+| Performance | 0.99 | warn < 0.95 |
+| Accessibility | **1.00** | **error < 1.00** |
+| Best practices | 0.96 | error < 0.90 |
+| SEO | **1.00** | warn < 0.95 |
+
+| Metric | Measured | Budget |
+|---|---|---|
+| First Contentful Paint | 524 ms | warn > 1000 ms |
+| Largest Contentful Paint | 834 ms | warn > 1500 ms |
+| Cumulative Layout Shift | 0.000 | error > 0.02 |
+| Total Blocking Time | 0 ms | warn > 150 ms |
+
+### What the first run found
+
+It did not produce a score at all for two attempts — `NO_FCP`, a blank page,
+because LHCI's static server does not send a JavaScript content-type and the
+module never executed. Once it ran, it scored accessibility 0.90 and SEO 0.86
+and found three real defects: two contrast failures on `--accent-soft`, an
+unlabelled range input, and a missing `robots.txt`. All three are fixed; both
+categories are now 1.00.
+
+### Why accessibility is pinned at 1.00
+
+It is the one category here that is a correctness property rather than a
+preference, it currently measures 1.00 on every run, and a single failed audit
+drops the category by several points — so a looser budget like 0.98 would not
+in practice tolerate anything that 1.00 does not. Pinning it states the intent
+plainly: this does not regress.
+
+### Why best-practices is left at 0.90 rather than 0.96
+
+The missing 0.04 is a console CORS error that exists only in the audit
+environment: there is no API running beside the preview server, so the config
+fetch fails. Pinning the budget to the measured value would be asserting on an
+artifact. `errors-in-console` is switched off for the same reason.
