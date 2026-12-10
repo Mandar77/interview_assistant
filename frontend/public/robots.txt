@@ -1,0 +1,24 @@
+# Lighthouse reported "robots.txt is not valid" because there was no such
+# file: the SPA rewrite answered /robots.txt with index.html, and a crawler
+# parsing HTML as robots directives gets nonsense.
+#
+# Most of this app is behind a login and not worth indexing. The public
+# surface is the landing page and the two legal documents.
+
+User-agent: *
+Allow: /$
+Allow: /privacy
+Allow: /terms
+
+# Authenticated areas. Disallow is a crawling hint, not an access control --
+# the access control is the auth check on every one of these routes.
+Disallow: /interview
+Disallow: /results
+Disallow: /progress
+Disallow: /workspace
+Disallow: /employer
+Disallow: /audio-test
+Disallow: /login
+Disallow: /signup
+
+Sitemap: https://interview-assistant-8sl.pages.dev/sitemap.xml

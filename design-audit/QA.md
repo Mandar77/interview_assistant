@@ -20,7 +20,7 @@ No horizontal overflow at any width in either theme
 
 | Check | Method | Result |
 |---|---|---|
-| Text contrast | WCAG 2.x ratio on every rendered text node, large-text threshold applied by computed size+weight | **0 failures / 42 nodes**, both themes |
+| Text contrast | WCAG 2.x ratio on every rendered text node, translucent layers composited, large-text threshold by computed size+weight | **0 failures**, both themes (see correction below) |
 | Border radii | distinct computed `border-radius` per route | only `{4px, 10px, 999px}` |
 | Literal radii in the bundle | `grep border-radius:<number>` in the built CSS | **none** — every corner resolves through a token |
 | Transitions | computed duration + property | `0.15s / 0.2s / 0.3s`, named properties, 0 transitioning `all` |
@@ -28,6 +28,26 @@ No horizontal overflow at any width in either theme
 | Console | `/`, `/login`, `/signup`, `/progress`, `/audio-test`, `/employer`, `/workspace` | **0 errors** |
 | Auth guards | unauthenticated `/employer`, `/workspace` | both redirect to `/login` |
 | Feature gating | backend reports `oa_questions: false` | Coding (OA) hidden, with copy explaining why |
+
+### Correction: the first method had a blind spot
+
+The original run reported 0 failures and was wrong. Lighthouse later found two
+real ones, both accent-coloured text on `--accent-soft`, measuring 4.02:1
+against a 4.5 requirement.
+
+The script walked up from each text node to the nearest ancestor with a
+**non-transparent** background and measured against that. `--accent-soft` is
+`oklch(... / 0.10)` — translucent — so the walk skipped straight past it to the
+opaque white surface beneath and measured a combination that never appears on
+screen.
+
+The method now composites every translucent layer down to an opaque base
+before measuring, which reproduces Lighthouse's `#f5f0e6` for that background
+exactly. A `--accent-on-soft` token at L=0.52 measures 4.93:1 there.
+
+The general lesson, which is why this is recorded rather than quietly fixed: a
+contrast audit that reports zero failures is only as trustworthy as its model
+of what is actually behind the text.
 
 ### On measuring contrast
 

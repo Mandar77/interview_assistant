@@ -109,7 +109,7 @@ export default function SchedulerPage() {
                       href={s.meeting_link}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] transition hover:brightness-110"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--accent-on-soft)] transition hover:brightness-110"
                     >
                       <Video size={13} /> Join
                     </a>

@@ -60,6 +60,15 @@
   --accent-hover: oklch(0.535 0.110 75);     /*  5.27:1 */
   --accent-active: oklch(0.500 0.105 75);    /*  6.11:1 */
   --accent-soft: oklch(0.570 0.120 75 / 0.10);
+  /* Accent text sitting ON accent-soft.
+     --accent is 4.56:1, but that is measured against --surface. Over
+     accent-soft -- which composites to #f5f0e6 on white -- it is 4.02:1 and
+     fails AA for small text. Lighthouse caught it; the project's own contrast
+     audit had missed it, because that script walked up to the nearest OPAQUE
+     ancestor background and so measured against white rather than against the
+     translucent layer actually behind the text.
+     L=0.52 measures 4.93:1 against the composited background. */
+  --accent-on-soft: oklch(0.520 0.120 75);   /*  4.93:1 on --accent-soft */
   --accent-contrast: oklch(1 0 250);
   --link: oklch(0.535 0.110 75);
 
@@ -109,6 +118,9 @@
 
   --accent: oklch(0.780 0.150 75);           /*  8.76:1 */
   --accent-hover: oklch(0.830 0.140 75);     /* 10.41:1 — chroma trimmed to stay in sRGB */
+  /* Dark mode needs no separate value: accent-soft composites to a dark
+     amber-tinted surface and the light accent clears AA comfortably on it. */
+  --accent-on-soft: oklch(0.780 0.150 75);
   --accent-active: oklch(0.720 0.145 75);    /*  7.06:1 */
   --accent-soft: oklch(0.780 0.150 75 / 0.14);
   --accent-contrast: oklch(0.165 0.012 250);

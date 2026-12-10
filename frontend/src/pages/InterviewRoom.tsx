@@ -603,7 +603,7 @@ export default function InterviewRoom() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <h1 className="text-xl font-bold text-[var(--text)]">Interview Assistant</h1>
-              <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent)] rounded-[var(--radius-pill)] text-sm font-semibold">
+              <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent-on-soft)] rounded-[var(--radius-pill)] text-sm font-semibold">
                 Question {currentQuestionIndex + 1} of {questions.length}
               </span>
             </div>
@@ -917,7 +917,7 @@ export default function InterviewRoom() {
                 <div className="flex flex-col">
                   <div className="p-6 border-b border-[var(--border)]">
                     <div className="flex items-center gap-2 mb-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent)]">
+                      <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent-on-soft)]">
                         <Code2 size={13} aria-hidden /> Coding challenge
                       </span>
                       <span className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-sm font-medium capitalize ${
@@ -965,7 +965,7 @@ export default function InterviewRoom() {
                 <div className="h-full flex flex-col">
                   <div className="p-6 border-b border-[var(--border)]">
                     <div className="flex items-center gap-2 mb-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent)]">
+                      <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-2.5 py-1 text-sm font-medium text-[var(--accent-on-soft)]">
                         <Network size={13} aria-hidden /> System design
                       </span>
                       <span className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-sm font-medium capitalize ${
@@ -994,7 +994,7 @@ export default function InterviewRoom() {
                 <div className="p-8">
                   <div className="mb-6">
                     <div className="flex items-center gap-2 mb-4">
-                      <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent)] rounded-[var(--radius-pill)] text-sm font-semibold capitalize">
+                      <span className="px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent-on-soft)] rounded-[var(--radius-pill)] text-sm font-semibold capitalize">
                         {currentQuestion.interview_type}
                       </span>
                       <span className={`rounded-[var(--radius-pill)] px-2.5 py-1 text-sm font-medium capitalize ${

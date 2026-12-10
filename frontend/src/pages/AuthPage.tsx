@@ -86,7 +86,7 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
               "Recruiter decision panel with auto-comms",
             ].map((f) => (
               <li key={f} className="flex items-center gap-3 text-sm text-[var(--text-secondary)]">
-                <span className="flex h-5 w-5 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-[var(--accent)] text-xs">
+                <span className="flex h-5 w-5 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)] text-xs">
                   ✓
                 </span>
                 {f}
@@ -121,7 +121,7 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
                     onClick={() => setRole(opt.r)}
                     className={`flex items-center justify-center gap-2 rounded-[var(--radius-control)] border px-3 py-2.5 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] ${
                       role === opt.r
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]"
                         : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
                     }`}
                   >

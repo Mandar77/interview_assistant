@@ -70,7 +70,7 @@ const btnVariants: Record<BtnVariant, string> = {
     "bg-transparent text-[var(--text-secondary)] border border-transparent " +
     "hover:bg-[var(--surface-3)] hover:text-[var(--text)]",
   subtle:
-    "bg-[var(--accent-soft)] text-[var(--accent)] border border-transparent " +
+    "bg-[var(--accent-soft)] text-[var(--accent-on-soft)] border border-transparent " +
     "hover:bg-[var(--accent)] hover:text-[var(--accent-contrast)]",
   danger:
     "bg-[var(--error)] text-[var(--accent-contrast)] border border-transparent shadow-[var(--shadow-sm)] " +
@@ -205,7 +205,7 @@ export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElem
 type BadgeTone = "neutral" | "accent" | "success" | "warning" | "error" | "info";
 const badgeTones: Record<BadgeTone, string> = {
   neutral: "bg-[var(--surface-3)] text-[var(--text-secondary)] border-[var(--border)]",
-  accent: "bg-[var(--accent-soft)] text-[var(--accent)] border-transparent",
+  accent: "bg-[var(--accent-soft)] text-[var(--accent-on-soft)] border-transparent",
   success: "bg-[var(--success-soft)] text-[var(--success)] border-transparent",
   warning: "bg-[var(--warning-soft)] text-[var(--warning)] border-transparent",
   error: "bg-[var(--error-soft)] text-[var(--error)] border-transparent",
