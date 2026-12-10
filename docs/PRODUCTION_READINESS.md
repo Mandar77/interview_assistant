@@ -122,7 +122,8 @@ Two more found along the way, neither of which was on the original list:
 
 | Item | Why it is still open |
 |---|---|
-| JWT in `localStorage` | A cookie refactor touches the whole auth flow. Doing it badly is worse than the documented status quo. |
+| JWT in `localStorage` | **Examined and deliberately not changed.** The frontend (`*.pages.dev`) and API (`*.onrender.com`) sit under different public suffixes, so they are cross-site. A cookie would need `SameSite=None`, which re-admits CSRF and requires token machinery the app does not have — trading an XSS risk the CSP already blocks for a CSRF risk it does not. Revisit if both ever move under one domain. |
+| Token revocation | **Closed.** Logout was client-only; a "signed out" token stayed valid for its full hour. Now stamps `tokens_valid_after` on the user record, which is already loaded to authenticate every request — so revocation costs no extra query, no denylist and no cleanup job. |
 | Restore drill | Supabase PITR covers the backup; the drill is a calendar item, not code. |
 | SPF/DKIM/DMARC | Needs a domain. |
 | 66 CodeQL alerts | Triaged in [CODEQL_TRIAGE.md](CODEQL_TRIAGE.md). Mostly false positives from unmodelled custom sanitisers; four `stack-trace-exposure` findings are genuinely still owed a look. |

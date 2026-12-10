@@ -160,6 +160,15 @@ export const authApi = {
   login: (body: { email_or_username: string; password: string }) =>
     api.post<TokenResponse>("/auth/login", body).then((r) => r.data),
 
+  /**
+   * Revoke every token issued to the caller before now.
+   *
+   * Logging out used to be purely local: the browser dropped the token and the
+   * token stayed valid for the rest of its hour. On a shared machine that is
+   * the whole point of logging out, undone.
+   */
+  logout: () => api.post<{ status: string }>("/auth/logout").then((r) => r.data),
+
   me: () => api.get<PublicUser>("/auth/me").then((r) => r.data),
 };
 
