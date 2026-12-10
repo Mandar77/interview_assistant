@@ -72,6 +72,11 @@ jobs:
       - name: Start backend
         if: steps.guard.outputs.run == 'true'
         working-directory: backend
+        env:
+          # The end-to-end suite generates several interviews in a few minutes
+          # and tripped the 12-per-5-minutes rule on /api/v1/questions, failing
+          # with KeyError: 'questions' -- a 429 body has no questions in it.
+          RATE_LIMIT_ENABLED: "false"
         run: |
           nohup python -m uvicorn app:app --host 127.0.0.1 --port 8000 --log-level warning > server.log 2>&1 &
           for i in $(seq 1 60); do
@@ -140,6 +145,10 @@ jobs:
           EXEC_PROVIDER: disabled
           STORAGE_BACKEND: json
           APP_ENV: development
+          # The first run recorded a 59% failure rate on /api/v1/config, which
+          # was this test measuring the rate limiter rather than the server.
+          # Legitimate load that happens to look like abuse.
+          RATE_LIMIT_ENABLED: "false"
         run: |
           nohup python -m uvicorn app:app --host 127.0.0.1 --port 8000 --log-level warning > load-server.log 2>&1 &
           for i in $(seq 1 60); do
