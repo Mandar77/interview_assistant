@@ -1,9 +1,8 @@
 {
   "ci": {
     "collect": {
-      "staticDistDir": "frontend/dist",
       "url": [
-        "http://localhost/index.html"
+        "http://127.0.0.1:4173/"
       ],
       "numberOfRuns": 3,
       "settings": {
@@ -20,7 +19,10 @@
         ],
         "maxWaitForFcp": 30000,
         "maxWaitForLoad": 45000
-      }
+      },
+      "startServerCommand": "npm --prefix frontend run preview -- --port 4173 --host 127.0.0.1",
+      "startServerReadyPattern": "Local:",
+      "startServerReadyTimeout": 60000
     },
     "assert": {
       "assertions": {

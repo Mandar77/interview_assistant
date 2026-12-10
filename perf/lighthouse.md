@@ -12,10 +12,20 @@ Why these thresholds, and why some are `warn` rather than `error`.
 > budget that was loosened once with a reason is still a budget; one that
 > was deleted is not.
 
-## Served statically, not from the deployed site
+## Served by `vite preview`, not from the deployed site
 
-`staticDistDir` points at `frontend/dist`, so Lighthouse serves the built
-bundle itself. Auditing the deployed URL instead would measure Render's free-tier
+Lighthouse starts the project's own preview server and audits that.
+
+It used to use LHCI's `staticDistDir`, and two consecutive nightly runs failed
+with `NO_FCP` — "the page did not paint any content" — on every attempt. A
+completely blank page is what you get when the module script never executes,
+and a bare static server that does not send a JavaScript content-type will do
+exactly that. `vite preview` serves `Content-Type: text/javascript`, verified,
+and the page renders.
+
+The incidental benefit is that the audit now runs against the same server
+configuration a developer sees locally, rather than against a third
+environment that exists only inside Lighthouse. Auditing the deployed URL instead would measure Render's free-tier
 cold start — up to 15 seconds — and report it as a frontend performance problem.
 The frontend is on Cloudflare's edge and has nothing to do with that number.
 
