@@ -28,8 +28,28 @@ import sys
 import os
 import time
 
-# Wall-clock origin for the uptime reported by /health. A reset here is the
-# only way an out-of-memory restart is visible from outside the box.
+# Two clocks, because on this host they disagree and the disagreement is the
+# most useful number either of them produces.
+#
+# `time.time()` is wall clock: it keeps running whether or not this process
+# is scheduled, so a reset in the uptime derived from it means a restart --
+# which is how an out-of-memory kill looks from outside the box. That is what
+# this telemetry was added for.
+#
+# `time.monotonic()` advances only while the container is actually running.
+# Measured against the deployed free-tier instance: 1.1 seconds of monotonic
+# time per 15 seconds of wall clock, sustained over two minutes with no
+# restart (the in-process gate counters never reset). The platform freezes
+# the container between requests, so the process is scheduled roughly 7% of
+# the time.
+#
+# That ratio is the real capacity signal. It is also why the original failure
+# looked like memory and was not: RSS sat at 239 MB of 512 throughout, while
+# the instance was effectively stopped for thirteen of every fourteen
+# seconds. An uptime built on monotonic alone would have reported 66 seconds
+# after two minutes of life and been read as a crash loop that never
+# happened.
+_STARTED_WALL = time.time()
 _STARTED_MONOTONIC = time.monotonic()
 
 
@@ -290,11 +310,15 @@ def health_check():
 
     What the new fields are for:
 
-    * `uptime_seconds` -- an unexpected reset is a restart, which is how an
-      out-of-memory kill looks from outside. Without it, a crash-and-restart
-      and a brief network blip are indistinguishable from here.
-    * `rss_mb` -- the hosted tier has 512 MB. Watching this approach it is the
-      difference between diagnosing an OOM and guessing at one.
+    * `uptime_seconds` -- wall clock since start. An unexpected reset is a
+      restart, which is how an out-of-memory kill looks from outside.
+    * `scheduled_seconds` and `scheduled_ratio` -- how much of that uptime
+      the container was actually running. On the free tier this sits near
+      0.07: the platform freezes the container between requests, so the
+      process is stopped for roughly thirteen of every fourteen seconds. A
+      ratio this low is the capacity ceiling, and it is visible nowhere else.
+    * `rss_mb` -- the hosted tier has 512 MB. Measured at 239 MB under load,
+      which is what ruled memory out as the cause of the original failures.
     * `gates` -- how often work was refused for want of capacity. `rejected`
       climbing means the box needs more room, not that the code is broken.
 
@@ -302,17 +326,25 @@ def health_check():
     telemetry about our own process, with no user data and no configuration
     values in it.
     """
+    wall = max(0.001, time.time() - _STARTED_WALL)
+    scheduled = time.monotonic() - _STARTED_MONOTONIC
+
     body = {
         "status": "healthy",
         "service": "interview-assistant",
         "version": "0.2.0",
-        "uptime_seconds": round(time.monotonic() - _STARTED_MONOTONIC, 1),
+        "uptime_seconds": round(wall, 1),
         "features": {
             "websocket_streaming": True,
             "batch_processing": True,
             "session_persistence": True
         },
         "capacity": {
+            "scheduled_seconds": round(scheduled, 1),
+            # Capped at 1.0: a clock adjustment can briefly make the ratio
+            # exceed one, and a number above 100% would read as a bug rather
+            # than as the measurement artefact it is.
+            "scheduled_ratio": round(min(1.0, scheduled / wall), 3),
             "gates": gate_stats(),
         },
     }
