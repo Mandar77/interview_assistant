@@ -40,6 +40,29 @@ services:
       - key: DEBUG
         value: "false"
 
+      # How many model calls this box will run at once.
+      #
+      # POST /questions/generate is declared `def`, not `async def`, so FastAPI
+      # runs it in the anyio worker pool -- forty threads by default. Forty
+      # simultaneous generations is not survivable on 512 MB and 0.1 of a CPU,
+      # and the failure was invisible: generation failed about two times in
+      # five (one 503 served instantly, one 502 after 21s) while /health kept
+      # answering 200 in 0.2s, so no probe ever went red. Worse, a platform
+      # 502 carries no CORS headers, so the browser blamed CORS for a problem
+      # that had nothing to do with it.
+      #
+      # Two, because two concurrent generations measured 12.7s and 26.8s
+      # against 31s for one alone -- the second request is already paying for
+      # contention, and a third buys nothing. Raise this on the self-hosted
+      # tier, which has real CPU.
+      - key: LLM_MAX_CONCURRENCY
+        value: "2"
+      # How long a queued request waits before being told to come back. Long
+      # enough to absorb one generation finishing, short enough that nobody
+      # sits watching a spinner wondering whether it is broken.
+      - key: LLM_QUEUE_WAIT_SECONDS
+        value: "20"
+
       # Set these in the Render dashboard (Environment -> Secret). Marked sync:false
       # so they are never read from this file, which is committed.
       - key: GEMINI_API_KEY

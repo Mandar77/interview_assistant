@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from db import get_repository
 from models.platform_schemas import (
     AnswerSubmission,
+    Assessment,
     AssessmentAttempt,
     ProctoringEvent,
     ProctoringEventType,
@@ -26,6 +27,14 @@ from models.platform_schemas import (
 )
 from services.auth_service.dependencies import get_current_user
 from services.proctoring_service.scorer import score_attempt
+from services.proctoring_service.timing import (
+    clamp_extra_time,
+    compute_deadline,
+    is_past_grace,
+    iso,
+    seconds_remaining,
+    utc_now,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +65,11 @@ class SubmitAttemptRequest(BaseModel):
     answers: List[AnswerSubmission]
 
 
+class AutosaveRequest(BaseModel):
+    attempt_id: str
+    answers: List[AnswerSubmission]
+
+
 # =============================================================================
 # Helpers
 # =============================================================================
@@ -80,6 +94,28 @@ async def _owned_attempt(attempt_id: str, user: PublicUser) -> dict:
     elif user.role in ("employer_admin", "employer_member") and attempt.get("org_id") != user.org_id:
         raise HTTPException(status_code=403, detail="Not your organization's attempt")
     return attempt
+
+
+async def _in_progress_attempt(assignment_id: str, user: PublicUser) -> Optional[dict]:
+    """The candidate's existing attempt at this assignment, if there is one.
+
+    Scoped by candidate as well as assignment. An assignment is per-candidate
+    already, but relying on that would mean a mis-set candidate field on one
+    assignment hands someone else's attempt -- and their answers -- to whoever
+    opens it next. Cheap to check, expensive to get wrong.
+    """
+    rows = await get_repository().find(ATTEMPTS, where={"assignment_id": assignment_id})
+    mine = [
+        r for r in rows
+        if r.get("candidate_user_id") == user.id
+        or r.get("candidate_username") == user.username
+    ]
+    if not mine:
+        return None
+    # Newest wins. Older rows exist because start_attempt used to create a new
+    # attempt on every call, so real data has duplicates that predate the fix.
+    mine.sort(key=lambda r: r.get("started_at") or "", reverse=True)
+    return mine[0]
 
 
 def _candidate_safe_assessment(assessment: dict) -> dict:
@@ -138,7 +174,18 @@ async def my_assignments(user: PublicUser = Depends(get_current_user)):
 async def start_attempt(
     req: StartAttemptRequest, user: PublicUser = Depends(get_current_user)
 ):
-    """Begin an attempt for an assigned assessment; returns a candidate-safe view."""
+    """Begin -- or resume -- an attempt; returns a candidate-safe view and the clock.
+
+    Idempotent, which it was not before. The old version inserted a brand new
+    attempt on every call, so refreshing the page handed the candidate a
+    second attempt with a second clock, and the recruiter a pile of abandoned
+    rows. With a deadline in play that is not untidiness, it is the whole hole:
+    reload to reset the timer and the window never closes.
+
+    Resuming returns the SAME attempt, the SAME deadline and whatever the last
+    autosave held, so a crash, a flat battery or a closed laptop costs the
+    time that passed and nothing else.
+    """
     repo = get_repository()
     assignment = await repo.get(ASSIGNMENTS, req.assignment_id)
     if not assignment:
@@ -154,19 +201,98 @@ async def start_attempt(
     if not assessment:
         raise HTTPException(status_code=404, detail="Assessment not found")
 
-    attempt = AssessmentAttempt(
-        assignment_id=assignment["id"],
-        assessment_id=assessment["id"],
-        org_id=assignment["org_id"],
-        candidate_user_id=user.id,
-        candidate_username=user.username,
-    )
-    await repo.insert(ATTEMPTS, attempt.model_dump())
-    await repo.update(ASSIGNMENTS, assignment["id"], {"status": "started"})
+    existing = await _in_progress_attempt(assignment["id"], user)
+    if existing is not None:
+        # Already finished while they were away? Say so rather than handing
+        # back a workspace whose submit button will 409.
+        if existing.get("status") == "submitted":
+            raise HTTPException(
+                status_code=409,
+                detail="This assessment has already been submitted.",
+            )
+        attempt_id = existing["id"]
+        deadline = existing.get("deadline")
+        resumed = True
+        restored = existing.get("autosaved_answers") or []
+    else:
+        model = Assessment.model_validate(assessment)
+        started = utc_now()
+        extra = clamp_extra_time(assignment.get("extra_time_pct"))
+        attempt = AssessmentAttempt(
+            assignment_id=assignment["id"],
+            assessment_id=assessment["id"],
+            org_id=assignment["org_id"],
+            candidate_user_id=user.id,
+            candidate_username=user.username,
+            started_at=iso(started),
+            extra_time_pct=extra,
+            deadline=iso(compute_deadline(started, model.total_duration_min(), extra)),
+        )
+        await repo.insert(ATTEMPTS, attempt.model_dump())
+        await repo.update(ASSIGNMENTS, assignment["id"], {"status": "started"})
+        attempt_id = attempt.id
+        deadline = attempt.deadline
+        resumed = False
+        restored = []
 
+    # server_now travels with the deadline so the browser can render a
+    # countdown without trusting the device clock, which may be wrong by
+    # hours. The client measures the offset once and counts down locally;
+    # the server remains the only authority on whether time has run out.
     return {
-        "attempt_id": attempt.id,
+        "attempt_id": attempt_id,
         "assessment": _candidate_safe_assessment(assessment),
+        "deadline": deadline,
+        "server_now": iso(utc_now()),
+        "seconds_remaining": seconds_remaining(deadline),
+        "resumed": resumed,
+        "restored_answers": restored,
+    }
+
+
+@router.post("/attempts/autosave", response_model=dict)
+async def autosave_attempt(
+    req: AutosaveRequest, user: PublicUser = Depends(get_current_user)
+):
+    """Store the candidate's work in progress.
+
+    Everything typed used to live in React state and nowhere else, so a
+    refresh, a crash or a closed lid lost the lot. That is the single most
+    enraging bug an assessment product can have, and it is also what makes a
+    deadline humane: when the window closes there is something to score, so
+    running out of time costs the unanswered questions rather than all of them.
+
+    Deliberately cheap and idempotent -- last write wins, no history. Keeping
+    a revision trail would be nice for replay but it is the fastest way to
+    fill a 500 MB free-tier database.
+    """
+    attempt = await _owned_attempt(req.attempt_id, user)
+
+    if attempt.get("status") == "submitted":
+        raise HTTPException(status_code=409, detail="Attempt already submitted")
+
+    # Past the deadline there is nothing useful to save: the snapshot that
+    # will be scored was taken when the window closed. Answering 409 rather
+    # than silently accepting keeps the client honest about what happened.
+    if is_past_grace(attempt.get("deadline")):
+        raise HTTPException(
+            status_code=409,
+            detail="The time limit for this assessment has passed.",
+        )
+
+    now = utc_now()
+    await get_repository().update(
+        ATTEMPTS,
+        req.attempt_id,
+        {
+            "autosaved_answers": [a.model_dump() for a in req.answers],
+            "autosaved_at": iso(now),
+        },
+    )
+    return {
+        "saved_at": iso(now),
+        "server_now": iso(now),
+        "seconds_remaining": seconds_remaining(attempt.get("deadline"), now),
     }
 
 
@@ -183,7 +309,19 @@ async def log_event(req: LogEventRequest, user: PublicUser = Depends(get_current
 async def submit_attempt(
     req: SubmitAttemptRequest, user: PublicUser = Depends(get_current_user)
 ):
-    """Submit answers, auto/AI-score them, and persist results."""
+    """Submit answers, auto/AI-score them, and persist results.
+
+    The deadline is enforced here, and enforced in the one way that does not
+    punish the candidate for it. A submission that arrives after the window
+    closed is not rejected -- rejecting it would throw away everything they
+    wrote, which is a far worse outcome than the overrun it punishes. Instead
+    the last autosave is scored and the attempt is marked `expired`, so the
+    recruiter sees work that was cut short rather than work that was late.
+
+    A ten-second grace covers the request that left the browser just before
+    the deadline and arrived just after it. Network latency should not cost
+    someone their final answer.
+    """
     repo = get_repository()
     attempt = await _owned_attempt(req.attempt_id, user)
     if attempt.get("status") == "submitted":
@@ -193,7 +331,20 @@ async def submit_attempt(
     if not assessment:
         raise HTTPException(status_code=404, detail="Assessment not found")
 
-    answers = [a.model_dump() for a in req.answers]
+    expired = is_past_grace(attempt.get("deadline"))
+    if expired:
+        # Score what the browser last managed to save, not what it is sending
+        # now. Accepting the late payload would make the deadline advisory:
+        # keep typing, submit whenever, nothing happens.
+        source = attempt.get("autosaved_answers") or []
+        logger.info(
+            "Attempt %s submitted after its deadline; scoring the last autosave (%d answers)",
+            req.attempt_id, len(source),
+        )
+    else:
+        source = [a.model_dump() for a in req.answers]
+
+    answers = [dict(a) for a in source]
     # carry attempt id into each answer for AI scoring traceability
     for a in answers:
         a["attempt_id"] = req.attempt_id
@@ -206,8 +357,6 @@ async def submit_attempt(
     for ev in events:
         summary[ev["type"]] = summary.get(ev["type"], 0) + 1
 
-    from datetime import datetime
-
     updated = await repo.update(
         ATTEMPTS,
         req.attempt_id,
@@ -217,7 +366,12 @@ async def submit_attempt(
             "overall_score": scoring["overall_score"],
             "scoring": scoring,
             "proctoring_summary": summary,
-            "submitted_at": datetime.utcnow().isoformat(),
+            "expired": expired,
+            # iso() rather than datetime.utcnow().isoformat(): the old call
+            # produced a naive string with no offset, which reads as local
+            # time to anything that parses it. Every other timestamp this
+            # attempt carries is now explicitly UTC.
+            "submitted_at": iso(utc_now()),
         },
     )
     await repo.update(ASSIGNMENTS, attempt["assignment_id"], {"status": "submitted"})
@@ -227,6 +381,7 @@ async def submit_attempt(
         "attempt_id": req.attempt_id,
         "overall_score": scoring["overall_score"],
         "submitted_at": updated.get("submitted_at"),
+        "expired": expired,
     }
 
 

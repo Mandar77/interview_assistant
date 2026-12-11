@@ -8,15 +8,25 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useInterviewSession } from "../hooks/useInterviewSession";
 import { useSpeechWebSocket } from "../hooks/useSpeechWebSocket";
-import { api } from "../api/client";
+import { api, describeRequestFailure } from "../api/client";
 import AudioRecorder from "../components/AudioRecorder";
 import CameraPreview, { BodyLanguageMetrics } from "../components/CameraPreview";
 import CodeEditor from "../components/CodeEditor";
 import TestResults from "../components/TestResults";
+import CodeDefence from "../components/CodeDefence";
 import DiagramCanvas from "../components/DiagramCanvas";
 import ScreenCaptureManager from "../components/ScreenCaptureManager";
 import { Select } from "../ui";
 import { formatScore, getScoreTone } from "../lib/utils";
+import {
+  browserExecutionSupported,
+  disposeRunner,
+  prewarmRunner,
+  runInBrowser,
+  visibleTests,
+  type TestRunResult,
+} from "../lib/codeRunner";
+import { getRuntimeConfig } from "../api/config";
 import {
   AlertTriangle, Check, Clock, Code2, Eye, Hand, LayoutGrid, Lightbulb,
   ListChecks, Mic, MicOff, Network, ScanLine, Search, Smile, Target,
@@ -76,6 +86,10 @@ export default function InterviewRoom() {
   const [statementCollapsed, setStatementCollapsed] = useState(false);
   const [testResults, setTestResults] = useState<any>(null);
   const [isRunningCode, setIsRunningCode] = useState(false);
+  // Which engine runs a Run. True only when this backend has a real sandbox;
+  // otherwise Python runs in the candidate's browser and nothing an employer
+  // sees may rest on the result.
+  const [serverExecution, setServerExecution] = useState(false);
   const [codeEvaluation, setCodeEvaluation] = useState<any>(null);
   const codeHistoryRef = useRef<Map<number, { code: string; language: string; evaluation: any }[]>>(new Map());
 
@@ -157,16 +171,17 @@ export default function InterviewRoom() {
         // can act on. Previously this dropped the job description entirely and
         // said only "please try again", so a timeout looked identical to a
         // genuine failure and the whole form had to be retyped.
-        const axiosErr = error as { code?: string; response?: { status?: number } };
-        const timedOut =
-          axiosErr?.code === "ECONNABORTED" || /timeout/i.test(String(error));
-        const status = axiosErr?.response?.status;
-
-        const reason = timedOut
-          ? "The AI took too long to respond. This usually means the model provider is busy — your job description has been kept, so you can try again right away."
-          : status
-            ? `The server returned an error (${status}). Your job description has been kept.`
-            : "Couldn't reach the server. Your job description has been kept.";
+        //
+        // The wording now lives in api/client.ts so every screen explains the
+        // same failure the same way, and so "the server is busy" stops being
+        // reported as "couldn't reach the server" -- a capacity 503 and a dead
+        // host send the reader somewhere completely different. By the time we
+        // land here the client has already retried once, so this really is the
+        // second failure, not the first.
+        const reason = describeRequestFailure(
+          error,
+          "Your job description has been kept, so you can try again right away.",
+        );
 
         navigate("/", {
           state: {
@@ -201,6 +216,31 @@ export default function InterviewRoom() {
   useEffect(() => {
     setStatementCollapsed(false);
   }, [currentQuestion?.id]);
+
+  // Which engine will run the code here.
+  useEffect(() => {
+    let cancelled = false;
+    getRuntimeConfig().then((cfg) => {
+      if (!cancelled) setServerExecution(Boolean(cfg.features.code_execution));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Start downloading CPython the moment a coding question appears, rather
+  // than when Run is pressed. The first run pulls ~10 MB and boots an
+  // interpreter; paying for that after the click makes the button look broken
+  // for most of a minute, which on a timed question is not a cosmetic problem.
+  useEffect(() => {
+    if (currentQuestion?.interview_type !== "oa") return;
+    if (serverExecution || !browserExecutionSupported()) return;
+    prewarmRunner();
+  }, [currentQuestion?.interview_type, serverExecution]);
+
+  // Leaving the interview kills the interpreter. A worker holding a WASM heap
+  // would otherwise survive the route change for the rest of the session.
+  useEffect(() => () => disposeRunner(), []);
 
   // Reset diagram captures when question changes (for system design)
   useEffect(() => {
@@ -327,7 +367,18 @@ export default function InterviewRoom() {
     }
   }, [diagramCaptures, answers, currentQuestionIndex, sessionId, currentQuestion]);
 
-  // Run code with test cases
+  // Run code with test cases.
+  //
+  // Two engines, chosen by what this deployment actually has. The server
+  // (Judge0) when it is configured; otherwise Python in the candidate's own
+  // browser via Pyodide. The browser path is what makes coding questions
+  // exist at all on the hosted tier, where privileged Docker is unavailable
+  // and the whole question type used to be hidden.
+  //
+  // Only visible tests ever go to the browser. The hidden ones are the answer
+  // key, and a client-side pass on them would mean nothing even if it were
+  // safe to ship them -- which it is not. That split is enforced inside
+  // runInBrowser, which throws rather than trusting callers to remember.
   const handleRunCode = useCallback(async (code: string) => {
     if (!currentQuestion?.test_cases || currentQuestion.test_cases.length === 0) {
       alert("No test cases available for this question");
@@ -338,19 +389,35 @@ export default function InterviewRoom() {
     setTestResults(null);
 
     try {
-      const response = await api.post('/code-execution/execute-tests', {
-        code: code,
-        language: selectedLanguage,
-        test_cases: currentQuestion.test_cases.map((tc: any) => ({
-          input: tc.input,
-          expected_output: tc.expected_output,
-          description: tc.description,
-          is_hidden: tc.is_hidden
-        })),
-        timeout: 5
-      });
+      let data: TestRunResult;
 
-      setTestResults(response.data);
+      if (serverExecution) {
+        const response = await api.post('/code-execution/execute-tests', {
+          code: code,
+          language: selectedLanguage,
+          test_cases: currentQuestion.test_cases.map((tc: any) => ({
+            input: tc.input,
+            expected_output: tc.expected_output,
+            description: tc.description,
+            is_hidden: tc.is_hidden
+          })),
+          timeout: 5
+        });
+        data = { ...response.data, engine: "server", verified: true };
+      } else if (selectedLanguage !== "python") {
+        // Pyodide is CPython; there is no in-browser Java or C++ worth
+        // shipping. Saying so is better than running the Python harness over
+        // Java source and reporting a syntax error the candidate cannot act on.
+        alert(
+          "This deployment runs code in your browser, which only supports Python. " +
+          "Switch the language to Python to run your tests."
+        );
+        return;
+      } else {
+        data = await runInBrowser(code, visibleTests(currentQuestion.test_cases));
+      }
+
+      setTestResults(data);
 
       if (!codeHistoryRef.current.has(currentQuestionIndex)) {
         codeHistoryRef.current.set(currentQuestionIndex, []);
@@ -358,7 +425,7 @@ export default function InterviewRoom() {
       codeHistoryRef.current.get(currentQuestionIndex)!.push({
         code: code,
         language: selectedLanguage,
-        evaluation: response.data
+        evaluation: data
       });
 
     } catch (error: any) {
@@ -367,7 +434,7 @@ export default function InterviewRoom() {
     } finally {
       setIsRunningCode(false);
     }
-  }, [currentQuestion, selectedLanguage, currentQuestionIndex]);
+  }, [currentQuestion, selectedLanguage, currentQuestionIndex, serverExecution]);
 
   // Evaluate code comprehensively
   const handleEvaluateCode = useCallback(async () => {
@@ -793,6 +860,32 @@ export default function InterviewRoom() {
             ) : (
               <>
                 <TestResults results={testResults} loading={isRunningCode} />
+
+                {/* The differentiator. Writing the solution with an AI is
+                    allowed and explicitly not what is being measured; what
+                    is measured is whether the candidate can account for the
+                    code they submitted. The questions come from that code,
+                    so there is nothing to prepare, and the answers are
+                    spoken through the same transcriber and graded by the
+                    same five engines as every other answer. */}
+                <CodeDefence
+                  code={currentCode}
+                  language={selectedLanguage}
+                  problemStatement={currentQuestion?.question}
+                  connected={isConnected}
+                  onStartQuestion={(id, text) => {
+                    wsStartQuestion(id, text);
+                    setIsRecording(true);
+                  }}
+                  onEndQuestion={() => {
+                    wsEndQuestion();
+                    setIsRecording(false);
+                    // An OA answer counts as given once it has been
+                    // defended, which is what unlocks Next.
+                    answerStartedRef.current = true;
+                    setAnswerStarted(true);
+                  }}
+                />
 
                 {codeEvaluation && (
                   <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4">

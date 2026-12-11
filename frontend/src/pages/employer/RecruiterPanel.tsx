@@ -8,8 +8,12 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, ShieldAlert, Users } from "lucide-react";
-import { recruiterApi, type CandidatePanelRow } from "../../api/platform";
+import { CheckCircle2, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
+import {
+  recruiterApi,
+  type CandidatePanelRow,
+  type IntegrityAssessment,
+} from "../../api/platform";
 import AppShell from "../../ui/AppShell";
 import { Button, EmptyState, Skeleton } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
@@ -28,6 +32,85 @@ const FLAG_LABELS: Record<string, string> = {
 
 // Attempt scores are the percentage of available points earned, 0-100.
 const scoreColor = getScoreColor;
+
+/** Tone per integrity level. "none" is green only when something was watched. */
+/** The permissions behind each signal, named for a person. */
+const PERMISSION_LABELS: Record<string, string> = {
+  require_camera: "camera",
+  require_mic: "microphone",
+  require_screen_share: "screen sharing",
+  force_fullscreen: "fullscreen",
+  block_copy_paste: "copy/paste blocking",
+  block_tab_switch: "tab-switch blocking",
+};
+
+const permissionLabel = (key: string) => PERMISSION_LABELS[key] ?? key.replace(/_/g, " ");
+
+const LEVEL_TONE: Record<string, string> = {
+  none: "text-[var(--success)]",
+  low: "text-[var(--text-secondary)]",
+  medium: "text-[var(--warning)]",
+  high: "text-[var(--error)]",
+};
+
+const LEVEL_LABEL: Record<string, string> = {
+  none: "Clean",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
+
+/**
+ * The integrity column.
+ *
+ * It used to print the sum of every proctoring event -- "6 flags" -- which
+ * weighted a blocked copy the same as a second face on camera, and showed
+ * "Clean" for candidates nobody was watching. Both readings sent recruiters
+ * to the wrong conclusion, in opposite directions.
+ */
+function IntegrityCell({
+  integrity,
+  rawFlags,
+}: {
+  integrity?: IntegrityAssessment;
+  rawFlags: number;
+}) {
+  // Attempts recorded before the weighted read existed still have counts.
+  if (!integrity) {
+    return rawFlags === 0 ? (
+      <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+        <CheckCircle2 size={14} /> No events
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+        <ShieldAlert size={14} /> {rawFlags} event{rawFlags > 1 ? "s" : ""}
+      </span>
+    );
+  }
+
+  // Nothing was being watched. Saying "Clean" here would claim evidence we
+  // never collected -- the single most misleading thing this cell could do.
+  if (!integrity.assessed) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+        <ShieldQuestion size={14} /> Not monitored
+      </span>
+    );
+  }
+
+  const tone = LEVEL_TONE[integrity.level] ?? "text-[var(--text-secondary)]";
+  return (
+    <span className={cn("inline-flex items-center gap-1.5", tone)}>
+      {integrity.level === "none" ? <CheckCircle2 size={14} /> : <ShieldAlert size={14} />}
+      {LEVEL_LABEL[integrity.level] ?? integrity.level}
+      {integrity.level !== "none" && (
+        <span className="tabular text-xs text-[var(--text-muted)]">
+          {Math.round(integrity.score)}
+        </span>
+      )}
+    </span>
+  );
+}
 
 export default function RecruiterPanel() {
   const navigate = useNavigate();
@@ -95,15 +178,7 @@ export default function RecruiterPanel() {
                       {formatScore(r.overall_score)}<span className="text-[var(--text-muted)]">/100</span>
                     </td>
                     <td className="px-5 py-3.5">
-                      {flags === 0 ? (
-                        <span className="inline-flex items-center gap-1.5 text-[var(--success)]">
-                          <CheckCircle2 size={14} /> Clean
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-[var(--error)]">
-                          <ShieldAlert size={14} /> {flags} flag{flags > 1 ? "s" : ""}
-                        </span>
-                      )}
+                      <IntegrityCell integrity={r.integrity} rawFlags={flags} />
                     </td>
                     <td className="px-5 py-3.5 capitalize text-[var(--text-secondary)]">
                       {r.verdict?.replace("_", " ")}
@@ -154,6 +229,56 @@ export default function RecruiterPanel() {
                 </li>
               ))}
             </ul>
+
+            {/* Integrity, with the evidence that produced it.
+                A level shown on its own gets read as a verdict. Each
+                contribution carries its own innocent explanation for the
+                same reason: a reviewer who only ever sees the damning
+                reading stops treating the flag as a prompt. */}
+            {detail.integrity && (
+              <div className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+                <div className="flex items-baseline justify-between">
+                  <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Integrity</p>
+                  <IntegrityCell integrity={detail.integrity} rawFlags={0} />
+                </div>
+
+                {!detail.integrity.assessed ? (
+                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                    This assessment had no proctoring enabled, so there is nothing to report.
+                    That is not the same as a clean result.
+                  </p>
+                ) : detail.integrity.contributions.length === 0 ? (
+                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                    No integrity signals were recorded during this attempt.
+                  </p>
+                ) : (
+                  <ul className="mt-2.5 space-y-2">
+                    {detail.integrity.contributions.map((c: any) => (
+                      <li key={c.type}>
+                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="text-[var(--text)]">{c.description}</span>
+                          <span className="tabular shrink-0 text-xs text-[var(--text-muted)]">
+                            +{Math.round(c.points)}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-muted)]">{c.caveat}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {detail.integrity.assessed && detail.integrity.not_monitored?.length > 0 && (
+                  <p className="mt-3 text-xs text-[var(--text-muted)]">
+                    Not covered: {detail.integrity.not_monitored.map(permissionLabel).join(", ")}.
+                  </p>
+                )}
+
+                <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                  A flag is a reason to look, not a finding. Every signal here has an innocent
+                  explanation, and none of this affects the score.
+                </p>
+              </div>
+            )}
 
             <h3 className="mb-2 text-sm font-semibold text-[var(--text-secondary)]">Proctoring timeline</h3>
             {detail.events.length === 0 ? (

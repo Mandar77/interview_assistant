@@ -283,6 +283,19 @@ export default function HomePage() {
                 );
               })}
             </div>
+            {/* Coding questions used to be hidden here entirely, with an
+                apology, because the hosted tier has no sandbox. They now run
+                Python in the browser instead. Saying where the code runs is
+                still worth the line: it sets the expectation that this is
+                practice feedback, and that the language choice is narrower
+                than it would be with a server behind it. */}
+            {runtime && !runtime.features.code_execution && runtime.features.oa_questions && (
+              <p className="mt-2 text-xs text-[var(--text-muted)]">
+                Coding questions run Python in your browser, so nothing you write leaves
+                your machine. The self-hosted build adds the other languages and
+                server-verified results.
+              </p>
+            )}
             {runtime && !runtime.features.oa_questions && (
               <p className="mt-2 text-xs text-[var(--text-muted)]">
                 Coding questions need a code-execution backend, which this deployment

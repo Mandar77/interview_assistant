@@ -121,6 +121,41 @@ jobs:
         working-directory: backend
         run: python tests/test_path_traversal.py
 
+      # Question generation is a sync `def`, so FastAPI runs it in the 40-thread
+      # pool -- forty concurrent model calls on a 512 MB / 0.1-CPU instance.
+      # Production failed roughly two calls in five while /health stayed green,
+      # so nothing watching the service noticed. These assert the cap holds,
+      # releases, and refuses with a CORS-bearing 503 rather than a 500.
+      - name: Bounded concurrency tests
+        working-directory: backend
+        run: python tests/test_concurrency.py
+
+      # An attempt had no deadline, and start_attempt minted a new one on
+      # every call -- so a refresh reset the clock and a 45-minute assessment
+      # could be taken over three days. Autosave is tested alongside it
+      # because a deadline without one destroys the work of whoever runs out
+      # of time.
+      - name: Attempt timing and autosave tests
+        working-directory: backend
+        run: python tests/test_attempt_timing.py
+
+      # The recruiter panel summed every proctoring event into one count, so
+      # a blocked copy weighed as much as a second face on camera, and an
+      # attempt nobody was watching was reported as "Clean". These assert the
+      # weighting, the saturation, and that an unmonitored attempt is never
+      # called clean.
+      - name: Integrity scoring tests
+        working-directory: backend
+        run: python tests/test_suspicion.py
+
+      # Defence questions are generated FROM candidate source code, which is
+      # hostile input in a prompt whose output a recruiter may act on -- and
+      # a better hiding place than free text, because code is expected to
+      # contain quotes, braces and the word "ignore".
+      - name: Defence question tests
+        working-directory: backend
+        run: python tests/test_defence.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
@@ -144,11 +179,14 @@ jobs:
       - name: Lint
         run: npx eslint . --max-warnings=0
 
-      # The frontend had zero tests. These cover the score helpers -- which
-      # decide what a candidate reads about their own performance -- and run
-      # axe over the UI primitives. Before the build so a failure costs seconds
-      # rather than a full bundle.
-      - name: Unit and accessibility tests
+      # The frontend had zero tests. These now cover the score helpers (what a
+      # candidate reads about their own performance), axe over the UI
+      # primitives, and the four pages with consequences: the capability gate
+      # and duration estimate on the landing page, question generation and its
+      # failure path in the interview room, and the employer pages that create
+      # records and email candidates. Before the build so a failure costs
+      # seconds rather than a full bundle.
+      - name: Unit, component and accessibility tests
         run: npm test
 
       - name: Build

@@ -8,9 +8,10 @@ averaging language and delivery into the technical verdict let a fluent but
 wrong answer read as a pass.
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from utils.errors import internal_error
+from utils.concurrency import LLM_GATE
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import logging
@@ -197,20 +198,27 @@ def evaluate_interview_response(request: EvaluationRequest):
     try:
         logger.info(f"Evaluating response for session {request.session_id}")
 
-        result = evaluate_response(
-            session_id=request.session_id,
-            question_id=request.question_id,
-            question_text=request.question_text,
-            answer_text=request.answer_text,
-            speech_metrics=request.speech_metrics,
-            language_metrics=request.language_metrics,
-            body_language_metrics=request.body_language_metrics,
-            timing_metrics=request.timing_metrics,
-            interview_type=request.interview_type
-        )
+        # Shares the generation gate on purpose. Grading fires once per answer,
+        # so submitting a 5-question interview is a burst of five model calls
+        # arriving together -- on one box they contend with generation for the
+        # same CPU and RAM, so they belong under one limit, not two.
+        with LLM_GATE:
+            result = evaluate_response(
+                session_id=request.session_id,
+                question_id=request.question_id,
+                question_text=request.question_text,
+                answer_text=request.answer_text,
+                speech_metrics=request.speech_metrics,
+                language_metrics=request.language_metrics,
+                body_language_metrics=request.body_language_metrics,
+                timing_metrics=request.timing_metrics,
+                interview_type=request.interview_type
+            )
 
         return _to_response(result)
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Evaluation failed: {e}")
         import traceback

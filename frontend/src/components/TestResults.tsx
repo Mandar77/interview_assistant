@@ -34,6 +34,10 @@ interface TestResultsProps {
     max_memory: number;
     test_results: TestResult[];
     all_passed: boolean;
+    /** Which engine produced this. Absent on older callers. */
+    engine?: "browser" | "server";
+    /** False when the result came from the candidate's own browser. */
+    verified?: boolean;
   } | null;
   loading?: boolean;
 }
@@ -125,10 +129,27 @@ export default function TestResults({ results, loading }: TestResultsProps) {
           <span>
             Time <b className="font-mono font-medium text-[var(--text-secondary)]">{results.total_time.toFixed(3)}s</b>
           </span>
-          <span>
-            Memory <b className="font-mono font-medium text-[var(--text-secondary)]">{(results.max_memory / 1024).toFixed(1)} MB</b>
-          </span>
+          {/* Memory is only measurable server-side; browsers do not expose a
+              per-run figure, so showing "0.0 MB" there would be a made-up
+              number dressed as a measurement. */}
+          {results.engine !== "browser" && (
+            <span>
+              Memory <b className="font-mono font-medium text-[var(--text-secondary)]">{(results.max_memory / 1024).toFixed(1)} MB</b>
+            </span>
+          )}
         </div>
+
+        {/* Where the result came from.
+            "All tests passed" reads as a verdict. When the tests ran on the
+            candidate's own machine against the visible cases only, it is not
+            one, and saying so is the difference between practice feedback and
+            a grade someone might quote at an employer. */}
+        {results.verified === false && (
+          <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+            Run in your browser against the visible tests. Hidden tests and the
+            official result stay on the server.
+          </p>
+        )}
       </div>
 
       {/* Test cases */}
