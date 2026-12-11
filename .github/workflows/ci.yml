@@ -130,6 +130,15 @@ jobs:
         working-directory: backend
         run: python tests/test_concurrency.py
 
+      # An attempt had no deadline, and start_attempt minted a new one on
+      # every call -- so a refresh reset the clock and a 45-minute assessment
+      # could be taken over three days. Autosave is tested alongside it
+      # because a deadline without one destroys the work of whoever runs out
+      # of time.
+      - name: Attempt timing and autosave tests
+        working-directory: backend
+        run: python tests/test_attempt_timing.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

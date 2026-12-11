@@ -168,8 +168,31 @@ class Assessment(BaseModel):
     setup_guides: List[SetupGuide] = Field(default_factory=list)
     job_description: Optional[str] = None
     template_id: Optional[str] = None
+    # How long a candidate gets, in minutes. None means "add up the questions",
+    # which is what every assessment authored before this field existed does.
+    # An author who wants a tighter or looser window sets it explicitly.
+    duration_min: Optional[int] = None
     created_by: Optional[str] = None
     created_at: str = Field(default_factory=_now)
+
+    def total_duration_min(self) -> int:
+        """The window for this assessment, however it was configured.
+
+        Falls back to the sum of the questions' own estimates so that an
+        assessment written before `duration_min` existed still gets a real
+        deadline rather than an unbounded one. The floor of one minute exists
+        because an assessment with no questions must still produce a deadline
+        in the future -- a zero-length window would expire the instant it was
+        issued and lock the candidate out of their own attempt.
+        """
+        if self.duration_min is not None and self.duration_min > 0:
+            return self.duration_min
+        summed = sum(
+            q.expected_duration_mins
+            for section in self.sections
+            for q in section.questions
+        )
+        return max(1, summed)
 
 
 class AssessmentAssignment(BaseModel):
@@ -243,6 +266,32 @@ class AssessmentAttempt(BaseModel):
     overall_score: Optional[float] = None
     started_at: str = Field(default_factory=_now)
     submitted_at: Optional[str] = None
+
+    # ---- Timing -----------------------------------------------------------
+    # The deadline is written once, when the attempt starts, and never
+    # recomputed. A timer the client owns is not a timer: closing the tab,
+    # reloading or editing a React state value would all reset it. Before this
+    # existed an attempt had no deadline at all, so a "45-minute assessment"
+    # could be taken over three days, and every page refresh minted a brand
+    # new attempt with a brand new clock.
+    deadline: Optional[str] = None
+    # Per-candidate accommodation, e.g. 0.25 for 25% extra time. Stored on the
+    # attempt rather than read live so that changing it mid-attempt cannot
+    # move a deadline a candidate is already working against.
+    extra_time_pct: float = 0.0
+    # True when the window closed before the candidate pressed submit. The
+    # work is still scored -- see autosaved_answers -- but a recruiter can see
+    # that it was cut short rather than finished.
+    expired: bool = False
+
+    # ---- Autosave ---------------------------------------------------------
+    # The last snapshot the candidate's browser sent. Two jobs: a refresh or a
+    # crash resumes from here instead of losing everything, and when the
+    # window closes this is what gets scored. Without it, enforcing a deadline
+    # would mean destroying the work of anyone who ran out of time, which is
+    # worse than having no deadline.
+    autosaved_answers: List[AnswerSubmission] = Field(default_factory=list)
+    autosaved_at: Optional[str] = None
 
 
 class StartAttemptRequest(BaseModel):

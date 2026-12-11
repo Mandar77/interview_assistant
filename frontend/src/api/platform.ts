@@ -212,23 +212,60 @@ export const assessmentApi = {
 // Candidate - workspace
 // ---------------------------------------------------------------------------
 
+/**
+ * What the server says when an attempt starts or resumes.
+ *
+ * `deadline` and `server_now` arrive together on purpose. The countdown the
+ * candidate sees is rendered from the difference between them, not from the
+ * device clock, which can be wrong by hours and is trivially changed. The
+ * server stays the only authority on whether time has actually run out.
+ */
+export interface StartAttemptResponse {
+  attempt_id: string;
+  assessment: Assessment;
+  deadline: string | null;
+  server_now: string;
+  seconds_remaining: number | null;
+  /** True when this returned an attempt already in progress. */
+  resumed: boolean;
+  /** The last autosave, so a reload does not cost the candidate their work. */
+  restored_answers: AnswerPayload[];
+}
+
+export interface AnswerPayload {
+  question_id: string;
+  type: QuestionType | string;
+  selected_option_ids?: string[];
+  code?: string;
+  language?: string;
+  transcript?: string;
+}
+
 export const workspaceApi = {
   myAssignments: () => api.get("/workspace/my-assignments").then((r) => r.data),
   startAttempt: (assignment_id: string) =>
     api
-      .post<{ attempt_id: string; assessment: Assessment }>("/workspace/attempts/start", {
-        assignment_id,
-      })
+      .post<StartAttemptResponse>("/workspace/attempts/start", { assignment_id })
+      .then((r) => r.data),
+  /** Snapshot work in progress. Last write wins; no history is kept. */
+  autosave: (attempt_id: string, answers: AnswerPayload[]) =>
+    api
+      .post<{ saved_at: string; server_now: string; seconds_remaining: number | null }>(
+        "/workspace/attempts/autosave",
+        { attempt_id, answers },
+      )
       .then((r) => r.data),
   logEvent: (attempt_id: string, type: ProctoringEventType, detail?: string) =>
     api.post("/workspace/events", { attempt_id, type, detail }).then((r) => r.data),
-  submit: (attempt_id: string, answers: any[]) =>
+  submit: (attempt_id: string, answers: AnswerPayload[]) =>
     api
       // overall_score is the percentage of available points earned (0-100).
-      .post<{ attempt_id: string; overall_score: number }>("/workspace/attempts/submit", {
-        attempt_id,
-        answers,
-      })
+      // `expired` is true when the window closed first: the server scored the
+      // last autosave rather than this payload.
+      .post<{ attempt_id: string; overall_score: number; expired?: boolean }>(
+        "/workspace/attempts/submit",
+        { attempt_id, answers },
+      )
       .then((r) => r.data),
 };
 

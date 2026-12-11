@@ -5,15 +5,26 @@
  * Applies proctoring guardrails declared by the assessment (fullscreen,
  * tab-switch, copy/paste block, watermark), collects answers, and submits for
  * scoring. Degrades gracefully when a permission is unset.
+ *
+ * Time and persistence are both the server's: it issues the deadline when the
+ * attempt starts and decides whether a submission arrived in time. The clock
+ * below is display only. Work is snapshotted as it is typed, so a reload, a
+ * crash or a closed laptop costs the time that passed and nothing else -- and
+ * so that when the window closes there is something to mark. Before this,
+ * answers lived in React state alone and there was no deadline at all.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, Maximize2, ShieldCheck } from "lucide-react";
-import { workspaceApi, type Assessment } from "../../api/platform";
+import { CheckCircle2, Clock, Maximize2, ShieldCheck } from "lucide-react";
+import { workspaceApi, type AnswerPayload, type Assessment } from "../../api/platform";
 import { useAuth } from "../../auth/AuthContext";
 import { useProctoring } from "../../hooks/useProctoring";
+import { formatRemaining, useAttemptClock } from "../../hooks/useAttemptClock";
 import { Badge, Button, Textarea } from "../../ui";
+
+/** Under this many seconds the clock turns red and stops being ignorable. */
+const URGENT_SECONDS = 120;
 
 export default function AttemptRunner() {
   const { assignmentId } = useParams<{ assignmentId: string }>();
@@ -26,6 +37,10 @@ export default function AttemptRunner() {
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<number | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [resumed, setResumed] = useState(false);
+  const [deadline, setDeadline] = useState<string | null>(null);
+  const [serverNow, setServerNow] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const permissions = assessment?.permissions ?? null;
@@ -33,12 +48,83 @@ export default function AttemptRunner() {
 
   const questions = useMemo(() => (assessment?.sections ?? []).flatMap((s) => s.questions), [assessment]);
 
+  // Read through refs by the autosave and expiry callbacks, which are created
+  // once and must still see the latest answers rather than a stale closure.
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
+  const attemptIdRef = useRef<string | null>(null);
+  attemptIdRef.current = attemptId;
+
+  /** The wire shape, built from whatever is on screen right now. */
+  const buildPayload = useCallback((): AnswerPayload[] => {
+    const current = answersRef.current;
+    return questionsRef.current.map((q) => {
+      if (q.type === "mcq")
+        return { question_id: q.id, type: "mcq", selected_option_ids: current[q.id] ? [current[q.id]] : [] };
+      if (q.type === "coding")
+        return { question_id: q.id, type: "coding", code: current[q.id] || "", language: "python" };
+      return { question_id: q.id, type: q.type, transcript: current[q.id] || "" };
+    });
+  }, []);
+
+  const submit = useCallback(
+    async (auto = false) => {
+      const id = attemptIdRef.current;
+      if (!id) return;
+      setSubmitting(true);
+      try {
+        const res = await workspaceApi.submit(id, buildPayload());
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        setExpired(Boolean(res.expired) || auto);
+        setResult(res.overall_score);
+      } catch (e: any) {
+        setError(e?.response?.data?.detail || "Submission failed.");
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [buildPayload],
+  );
+
+  const { secondsRemaining, saveState, lastSavedAt, scheduleSave, flush } = useAttemptClock({
+    deadline,
+    serverNow,
+    active: started && result === null,
+    onAutosave: async () => {
+      const id = attemptIdRef.current;
+      if (!id) return;
+      await workspaceApi.autosave(id, buildPayload());
+    },
+    // At zero the attempt is over whether or not anyone pressed anything. The
+    // server would score the last snapshot regardless; submitting here means
+    // the candidate sees their result instead of a dead page.
+    onExpire: () => void submit(true),
+  });
+
   const begin = useCallback(async () => {
     if (!assignmentId) return;
     try {
       const res = await workspaceApi.startAttempt(assignmentId);
       setAttemptId(res.attempt_id);
       setAssessment(res.assessment);
+      setDeadline(res.deadline);
+      setServerNow(res.server_now);
+      setResumed(Boolean(res.resumed));
+
+      // Put back whatever the last snapshot held. Mapped out of the wire
+      // shape and back into the one the inputs use.
+      if (res.restored_answers?.length) {
+        const restored: Record<string, any> = {};
+        for (const a of res.restored_answers) {
+          if (a.type === "mcq") restored[a.question_id] = a.selected_option_ids?.[0] ?? "";
+          else if (a.type === "coding") restored[a.question_id] = a.code ?? "";
+          else restored[a.question_id] = a.transcript ?? "";
+        }
+        setAnswers(restored);
+      }
+
       setStarted(true);
       if (res.assessment.permissions?.force_fullscreen) await enterFullscreen();
     } catch (e: any) {
@@ -50,27 +136,9 @@ export default function AttemptRunner() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }, []);
 
-  const setAnswer = (qid: string, value: any) => setAnswers((prev) => ({ ...prev, [qid]: value }));
-
-  const submit = async () => {
-    if (!attemptId) return;
-    setSubmitting(true);
-    try {
-      const payload = questions.map((q) => {
-        if (q.type === "mcq")
-          return { question_id: q.id, type: "mcq", selected_option_ids: answers[q.id] ? [answers[q.id]] : [] };
-        if (q.type === "coding")
-          return { question_id: q.id, type: "coding", code: answers[q.id] || "", language: "python" };
-        return { question_id: q.id, type: q.type, transcript: answers[q.id] || "" };
-      });
-      const res = await workspaceApi.submit(attemptId, payload);
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      setResult(res.overall_score);
-    } catch (e: any) {
-      setError(e?.response?.data?.detail || "Submission failed.");
-    } finally {
-      setSubmitting(false);
-    }
+  const setAnswer = (qid: string, value: any) => {
+    setAnswers((prev) => ({ ...prev, [qid]: value }));
+    scheduleSave();
   };
 
   /* ── Pre-start gate ── */
@@ -111,8 +179,14 @@ export default function AttemptRunner() {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--success-soft)] text-[var(--success)]">
             <CheckCircle2 size={24} />
           </div>
-          <h1 className="text-xl font-semibold text-[var(--text)]">Submitted</h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">Your responses were sent to the employer.</p>
+          <h1 className="text-xl font-semibold text-[var(--text)]">
+            {expired ? "Time's up" : "Submitted"}
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            {expired
+              ? "The window closed, so your last saved answers were submitted for you."
+              : "Your responses were sent to the employer."}
+          </p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">Percentage of available points earned.</p>
           <p className="mt-6 font-mono text-5xl font-semibold text-[var(--accent)]">
             {Math.round(result)}<span className="text-xl text-[var(--text-muted)]">/100</span>
@@ -146,6 +220,37 @@ export default function AttemptRunner() {
         <div className="mx-auto flex h-13 max-w-3xl items-center justify-between px-5 py-2.5">
           <h1 className="truncate text-sm font-semibold text-[var(--text)]">{assessment?.title}</h1>
           <div className="flex items-center gap-3 text-xs">
+            {/* The save indicator is not decoration. It is the only evidence a
+                candidate has that leaving the page is safe, and the only
+                warning they get when it is not. */}
+            <span
+              className="tabular text-[var(--text-muted)]"
+              aria-live="polite"
+              data-testid="save-state"
+            >
+              {saveState === "saving" && "Saving…"}
+              {saveState === "saved" &&
+                `Saved ${lastSavedAt ? lastSavedAt.toLocaleTimeString() : ""}`}
+              {saveState === "error" && (
+                <span className="text-[var(--error)]">Not saved — check your connection</span>
+              )}
+            </span>
+            {secondsRemaining !== null && (
+              <span
+                // role=timer so a screen reader can find it; aria-live off,
+                // because announcing every second would be unusable.
+                role="timer"
+                aria-live="off"
+                aria-label={`${Math.floor(secondsRemaining / 60)} minutes remaining`}
+                data-testid="time-remaining"
+                className={`inline-flex items-center gap-1.5 tabular font-semibold ${
+                  secondsRemaining <= URGENT_SECONDS ? "text-[var(--error)]" : "text-[var(--text)]"
+                }`}
+              >
+                <Clock size={13} aria-hidden />
+                {formatRemaining(secondsRemaining)}
+              </span>
+            )}
             {permissions?.force_fullscreen &&
               (fullscreen ? (
                 <Badge tone="success" dot>Fullscreen</Badge>
@@ -169,6 +274,16 @@ export default function AttemptRunner() {
 
       <main className="relative z-40 mx-auto max-w-3xl px-5 py-8">
         <div className="space-y-5">
+          {resumed && (
+            <div
+              role="status"
+              className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--text-secondary)]"
+            >
+              Picked up where you left off. Your answers were restored — the clock kept running
+              while you were away.
+            </div>
+          )}
+
           {questions.map((q, idx) => (
             <div key={q.id} className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-sm)]">
               <div className="mb-3 flex items-center gap-2">
@@ -216,7 +331,18 @@ export default function AttemptRunner() {
 
           {error && <p className="text-sm text-[var(--error)]">{error}</p>}
 
-          <Button size="lg" className="w-full" onClick={submit} loading={submitting}>
+          <Button
+            size="lg"
+            className="w-full"
+            // Flush before submitting so the snapshot on the server matches
+            // what is on screen. If the submit then fails, the autosave is
+            // what gets scored when the window closes -- it has to be current.
+            onClick={async () => {
+              await flush();
+              await submit();
+            }}
+            loading={submitting}
+          >
             Submit assessment
           </Button>
         </div>

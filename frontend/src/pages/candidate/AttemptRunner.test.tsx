@@ -1,0 +1,343 @@
+/**
+ * AttemptRunner timing and autosave tests.
+ * Location: frontend/src/pages/candidate/AttemptRunner.test.tsx
+ *
+ * Before this screen had a clock or a snapshot, two things were true: an
+ * assessment had no time limit a candidate could not ignore, and everything
+ * they typed lived in React state alone, so a refresh lost it all.
+ *
+ * Fixing one without the other would have been worse than fixing neither. A
+ * deadline with no autosave destroys the work of anyone who runs out of time.
+ * So the cases below are mostly about the join:
+ *
+ *   * the countdown comes from the server's clock, not the device's, because
+ *     a laptop set a day fast must not show a wrong number -- and a laptop
+ *     set back must not win anything;
+ *   * restored answers come back into the right inputs;
+ *   * at zero the snapshot is flushed BEFORE the submit, or the last few
+ *     seconds of writing are lost at the worst possible moment;
+ *   * a failed save says so, because a safety net nobody knows has gone is
+ *     worse than no safety net.
+ */
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import AttemptRunner from "./AttemptRunner";
+
+const startAttempt = vi.fn();
+const autosave = vi.fn();
+const submit = vi.fn();
+const logEvent = vi.fn();
+
+vi.mock("../../api/platform", () => ({
+  workspaceApi: {
+    startAttempt: (...a: unknown[]) => startAttempt(...a),
+    autosave: (...a: unknown[]) => autosave(...a),
+    submit: (...a: unknown[]) => submit(...a),
+    logEvent: (...a: unknown[]) => logEvent(...a),
+  },
+}));
+
+const navigate = vi.fn();
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
+  return { ...actual, useNavigate: () => navigate, useParams: () => ({ assignmentId: "as1" }) };
+});
+
+vi.mock("../../auth/AuthContext", () => ({
+  useAuth: () => ({ user: { id: "u1", username: "dana" }, logout: vi.fn() }),
+}));
+
+const ASSESSMENT = {
+  id: "a1",
+  title: "Backend Screen",
+  sections: [
+    {
+      id: "s1",
+      title: "S",
+      questions: [
+        { id: "q1", type: "video_answer", prompt: "Describe a hard bug.", expected_duration_mins: 10 },
+        { id: "q2", type: "coding", prompt: "Reverse a list.", expected_duration_mins: 20 },
+      ],
+    },
+  ],
+  permissions: {},
+  setup_guides: [],
+};
+
+function startResponse(over: Record<string, unknown> = {}) {
+  const now = new Date();
+  return {
+    attempt_id: "at1",
+    assessment: ASSESSMENT,
+    deadline: new Date(now.getTime() + 30 * 60_000).toISOString(),
+    server_now: now.toISOString(),
+    seconds_remaining: 1800,
+    resumed: false,
+    restored_answers: [],
+    ...over,
+  };
+}
+
+/** Click through the pre-start gate and wait for the runner. */
+async function begin(user: ReturnType<typeof userEvent.setup>) {
+  render(<AttemptRunner />);
+  await user.click(screen.getByRole("button", { name: /begin assessment/i }));
+  await screen.findByText("Describe a hard bug.");
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useRealTimers();
+  startAttempt.mockResolvedValue(startResponse());
+  autosave.mockResolvedValue({ saved_at: new Date().toISOString(), server_now: new Date().toISOString(), seconds_remaining: 1799 });
+  submit.mockResolvedValue({ attempt_id: "at1", overall_score: 72, expired: false });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the countdown", () => {
+  it("shows the time left", async () => {
+    const user = userEvent.setup();
+    await begin(user);
+    // 30 minutes, give or take the tick that has already fired.
+    await waitFor(() =>
+      expect(screen.getByTestId("time-remaining").textContent).toMatch(/^(30:00|29:5\d)$/),
+    );
+  });
+
+  it("uses the server clock, not the device's", async () => {
+    // A laptop an hour fast. Rendering from Date.now() alone would show
+    // -30 minutes; the server's own `server_now` is what anchors it.
+    const serverNow = new Date();
+    const deviceSkewMs = 60 * 60_000;
+    vi.setSystemTime(new Date(serverNow.getTime() + deviceSkewMs));
+    startAttempt.mockResolvedValue(
+      startResponse({
+        server_now: serverNow.toISOString(),
+        deadline: new Date(serverNow.getTime() + 30 * 60_000).toISOString(),
+      }),
+    );
+
+    const user = userEvent.setup();
+    await begin(user);
+    await waitFor(() =>
+      expect(screen.getByTestId("time-remaining").textContent).toMatch(/^(30:00|29:5\d)$/),
+    );
+  });
+
+  it("turns urgent in the last two minutes", async () => {
+    const now = new Date();
+    startAttempt.mockResolvedValue(
+      startResponse({
+        server_now: now.toISOString(),
+        deadline: new Date(now.getTime() + 90_000).toISOString(),
+      }),
+    );
+    const user = userEvent.setup();
+    await begin(user);
+    await waitFor(() =>
+      expect(screen.getByTestId("time-remaining").className).toMatch(/--error/),
+    );
+  });
+
+  it("shows no clock at all when the attempt has no deadline", async () => {
+    startAttempt.mockResolvedValue(startResponse({ deadline: null, seconds_remaining: null }));
+    const user = userEvent.setup();
+    await begin(user);
+    expect(screen.queryByTestId("time-remaining")).not.toBeInTheDocument();
+  });
+
+  it("shows no clock rather than 0:00 when the deadline is unreadable", async () => {
+    // Drawing 0:00 over a live attempt would panic someone for no reason;
+    // the server still enforces the real deadline either way.
+    startAttempt.mockResolvedValue(startResponse({ deadline: "not-a-date" }));
+    const user = userEvent.setup();
+    await begin(user);
+    expect(screen.queryByTestId("time-remaining")).not.toBeInTheDocument();
+  });
+});
+
+describe("resuming", () => {
+  it("puts restored answers back into the right inputs", async () => {
+    startAttempt.mockResolvedValue(
+      startResponse({
+        resumed: true,
+        restored_answers: [
+          { question_id: "q1", type: "video_answer", transcript: "a deadlock in the job queue" },
+          { question_id: "q2", type: "coding", code: "def rev(xs): return xs[::-1]" },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    await begin(user);
+
+    const boxes = screen.getAllByRole("textbox");
+    expect(boxes[0]).toHaveValue("a deadlock in the job queue");
+    expect(boxes[1]).toHaveValue("def rev(xs): return xs[::-1]");
+  });
+
+  it("says the clock kept running, so the short countdown is not a bug", async () => {
+    startAttempt.mockResolvedValue(startResponse({ resumed: true }));
+    const user = userEvent.setup();
+    await begin(user);
+    expect(screen.getByRole("status")).toHaveTextContent(/clock kept running/i);
+  });
+
+  it("says nothing on a first start", async () => {
+    const user = userEvent.setup();
+    await begin(user);
+    expect(screen.queryByText(/picked up where you left off/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("autosaving", () => {
+  it("snapshots after typing stops, not on every keystroke", async () => {
+    // Real timers on purpose. Fake ones would have to be installed before
+    // userEvent.setup and then hand-advanced through the whole start
+    // sequence, which tests the harness more than the debounce. The real
+    // five-second wait is the slowest thing in this file and still cheap.
+    const user = userEvent.setup();
+    await begin(user);
+
+    await user.type(screen.getAllByRole("textbox")[0], "hello");
+    // A request per character would fill a 500 MB free-tier database with
+    // revisions of the same paragraph.
+    expect(autosave).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(autosave).toHaveBeenCalledTimes(1), { timeout: 8000 });
+
+    const [attemptId, payload] = autosave.mock.calls[0];
+    expect(attemptId).toBe("at1");
+    expect(payload).toEqual([
+      { question_id: "q1", type: "video_answer", transcript: "hello" },
+      { question_id: "q2", type: "coding", code: "", language: "python" },
+    ]);
+  }, 15000);
+
+  it("reports a failed save instead of claiming it saved", async () => {
+    // A safety net nobody knows has gone is worse than no safety net.
+    // Offline means both calls fail, which keeps the runner on screen so the
+    // indicator can be read.
+    autosave.mockRejectedValue(new Error("offline"));
+    submit.mockRejectedValue({ response: { data: { detail: "Submission failed." } } });
+
+    const user = userEvent.setup();
+    await begin(user);
+    await user.type(screen.getAllByRole("textbox")[0], "x");
+    // Submitting flushes the pending snapshot straight away, so this does not
+    // wait out the debounce.
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("save-state")).toHaveTextContent(/not saved/i),
+    );
+  });
+
+  it("flushes before submitting, so the snapshot matches the screen", async () => {
+    const user = userEvent.setup();
+    await begin(user);
+    await user.type(screen.getAllByRole("textbox")[0], "final");
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(autosave).toHaveBeenCalled();
+    // If the submit had failed, the autosave is what the server would score
+    // when the window closed, so it has to be current.
+    const savedPayload = autosave.mock.calls.at(-1)?.[1];
+    expect(savedPayload[0].transcript).toBe("final");
+  });
+});
+
+describe("running out of time", () => {
+  it("saves and then submits when the clock hits zero", async () => {
+    const now = new Date();
+    startAttempt.mockResolvedValue(
+      startResponse({
+        server_now: now.toISOString(),
+        deadline: new Date(now.getTime() + 2000).toISOString(),
+      }),
+    );
+    submit.mockResolvedValue({ attempt_id: "at1", overall_score: 40, expired: true });
+
+    const user = userEvent.setup();
+    await begin(user);
+
+    await waitFor(() => expect(submit).toHaveBeenCalled(), { timeout: 5000 });
+    // Order matters: submitting first would lose up to five seconds of
+    // writing at the exact moment it is least recoverable.
+    expect(autosave).toHaveBeenCalled();
+    expect(autosave.mock.invocationCallOrder[0]).toBeLessThan(submit.mock.invocationCallOrder[0]);
+  });
+
+  it("tells the candidate their saved work was submitted for them", async () => {
+    const now = new Date();
+    startAttempt.mockResolvedValue(
+      startResponse({
+        server_now: now.toISOString(),
+        deadline: new Date(now.getTime() + 2000).toISOString(),
+      }),
+    );
+    submit.mockResolvedValue({ attempt_id: "at1", overall_score: 40, expired: true });
+
+    const user = userEvent.setup();
+    await begin(user);
+
+    expect(await screen.findByText("Time's up", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/last saved answers were submitted for you/i)).toBeInTheDocument();
+  });
+
+  it("submits only once, not once per tick", async () => {
+    const now = new Date();
+    startAttempt.mockResolvedValue(
+      startResponse({
+        server_now: now.toISOString(),
+        deadline: new Date(now.getTime() + 1000).toISOString(),
+      }),
+    );
+    submit.mockResolvedValue({ attempt_id: "at1", overall_score: 40, expired: true });
+
+    const user = userEvent.setup();
+    await begin(user);
+    await waitFor(() => expect(submit).toHaveBeenCalled(), { timeout: 5000 });
+
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a normal finish", () => {
+  it("does not claim the time ran out", async () => {
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    expect(await screen.findByText("Submitted")).toBeInTheDocument();
+    expect(screen.queryByText("Time's up")).not.toBeInTheDocument();
+  });
+
+  it("shows the score", async () => {
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    const card = await screen.findByText("Submitted");
+    expect(within(card.parentElement as HTMLElement).getByText("72")).toBeInTheDocument();
+  });
+});
+
+describe("starting", () => {
+  it("explains a refusal rather than hanging on the gate", async () => {
+    startAttempt.mockRejectedValue({
+      response: { data: { detail: "This assessment has already been submitted." } },
+    });
+    const user = userEvent.setup();
+    render(<AttemptRunner />);
+    await user.click(screen.getByRole("button", { name: /begin assessment/i }));
+
+    expect(await screen.findByText(/already been submitted/i)).toBeInTheDocument();
+  });
+});
