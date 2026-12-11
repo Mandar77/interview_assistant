@@ -179,20 +179,30 @@ class ConcurrencyGate:
 # falls over. The self-hosted tier has real CPU and can raise them with env
 # vars rather than a code change.
 #
-# LLM_MAX_CONCURRENCY=2: two generations measured 12.7 s and 26.8 s wall clock
-# against 31 s for one alone, so the second request is already paying for
-# contention on 0.1 of a CPU. Two is the point where throughput stops improving
-# and latency starts doubling.
+# The first numbers here were calibrated against a misreading and have been
+# corrected; see render.yaml for the measurements.
 #
-# LLM_QUEUE_WAIT_SECONDS=20: long enough that a third candidate arriving mid
-# generation usually gets served rather than refused, short enough that nobody
-# stares at a spinner wondering whether it is broken.
+# In short: the hosted instance is not memory-bound (239 MB of 512 under load)
+# and barely contends on CPU, because these requests spend almost all of their
+# time waiting on the model provider. What it does do is FREEZE between
+# requests -- monotonic time advanced 1.1 s per 15 s of wall clock, sustained,
+# with no restart -- so a request arriving at a cold container pays for the
+# thaw. One alone took 30.1 s cold; two at once, warm, took 8.6 s and 9.1 s.
+#
+# LLM_MAX_CONCURRENCY=3: concurrency is cheap here, but the supporting sample
+# is small and the free model tier has its own daily ceiling, so this stays
+# conservative rather than tracking the measurement exactly.
+#
+# LLM_QUEUE_WAIT_SECONDS=35: it was 20, and four simultaneous requests
+# produced two refusals because the queue gave up at 20 s while a slot freed
+# at ~22 s. 35 also leaves room for the client's single retry inside its 120 s
+# budget.
 # ---------------------------------------------------------------------------
 
 LLM_GATE = ConcurrencyGate(
     name="llm",
-    limit=_env_int("LLM_MAX_CONCURRENCY", 2),
-    wait_seconds=float(_env_int("LLM_QUEUE_WAIT_SECONDS", 20)),
+    limit=_env_int("LLM_MAX_CONCURRENCY", 3),
+    wait_seconds=float(_env_int("LLM_QUEUE_WAIT_SECONDS", 35)),
 )
 
 _GATES: Dict[str, ConcurrencyGate] = {"llm": LLM_GATE}

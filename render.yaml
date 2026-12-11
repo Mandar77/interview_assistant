@@ -44,24 +44,42 @@ services:
       #
       # POST /questions/generate is declared `def`, not `async def`, so FastAPI
       # runs it in the anyio worker pool -- forty threads by default. Forty
-      # simultaneous generations is not survivable on 512 MB and 0.1 of a CPU,
-      # and the failure was invisible: generation failed about two times in
-      # five (one 503 served instantly, one 502 after 21s) while /health kept
-      # answering 200 in 0.2s, so no probe ever went red. Worse, a platform
-      # 502 carries no CORS headers, so the browser blamed CORS for a problem
-      # that had nothing to do with it.
+      # simultaneous generations is not survivable here, and the failure was
+      # invisible: generation failed about two times in five (one 503 served
+      # instantly, one 502 after 21s) while /health kept answering 200 in
+      # 0.2s, so no probe ever went red. Worse, a platform 502 carries no CORS
+      # headers, so the browser blamed CORS for a problem that had nothing to
+      # do with it.
       #
-      # Two, because two concurrent generations measured 12.7s and 26.8s
-      # against 31s for one alone -- the second request is already paying for
-      # contention, and a third buys nothing. Raise this on the self-hosted
-      # tier, which has real CPU.
+      # Recalibrated after measuring the deployed fix, because the first
+      # numbers were wrong about why.
+      #
+      # Memory was never the constraint: RSS sat at 239 MB of 512 throughout.
+      # What the instance actually does is freeze between requests --
+      # time.monotonic() advanced 1.1s per 15s of wall clock, sustained over
+      # two minutes, with the in-process counters proving no restart. The
+      # container is scheduled roughly 7% of the time.
+      #
+      # So the dominant cost is thawing, not contention, and the requests are
+      # mostly waiting on the model provider rather than burning CPU here.
+      # Measured: one request alone took 30.1s against a cold container; two
+      # at once, warm, took 8.6s and 9.1s. Concurrency did not degrade
+      # anything -- the earlier "contention" reading was a cold start.
+      #
+      # Three rather than two, and deliberately not higher: the evidence that
+      # concurrency is cheap rests on a handful of samples with high variance,
+      # and the free Gemini tier has its own per-day limits to stay inside.
       - key: LLM_MAX_CONCURRENCY
-        value: "2"
-      # How long a queued request waits before being told to come back. Long
-      # enough to absorb one generation finishing, short enough that nobody
-      # sits watching a spinner wondering whether it is broken.
+        value: "3"
+      # How long a queued request waits before being told to come back.
+      #
+      # Was 20s, which is why four simultaneous requests produced two 503s:
+      # the queued pair gave up at 20s and a slot freed at ~22s. They were
+      # refused for want of two seconds. 35s covers a normal service time and
+      # still leaves room for the client's single retry inside its 120s
+      # budget (35 queue + 10 backoff + 35 queue).
       - key: LLM_QUEUE_WAIT_SECONDS
-        value: "20"
+        value: "35"
 
       # Set these in the Render dashboard (Environment -> Secret). Marked sync:false
       # so they are never read from this file, which is committed.

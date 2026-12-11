@@ -305,6 +305,50 @@ def test_the_real_route_returns_a_cors_bearing_503():
           str(LLM_GATE.stats()))
 
 
+def test_health_reports_both_clocks():
+    """The two clocks, and why reporting only one was a mistake.
+
+    uptime_seconds was built on time.monotonic() to detect restarts. Against
+    the deployed free-tier instance it advanced 1.1s per 15s of wall clock,
+    sustained over two minutes, while the in-process gate counters proved the
+    process had never restarted -- the platform freezes the container between
+    requests. An uptime built on monotonic alone therefore reported 66
+    seconds after two minutes of life, which reads as a crash loop that never
+    happened.
+
+    So uptime is wall clock, which actually detects restarts, and the
+    monotonic figure is published beside it as a ratio -- which turned out to
+    be the most useful number either clock produces, because it is what
+    revealed the real capacity ceiling after memory had been ruled out.
+    """
+    print("\nHealth telemetry")
+    from fastapi.testclient import TestClient
+    import app as app_module
+
+    body = TestClient(app_module.app).get("/health").json()
+
+    # The original keys still have to be there: Render's health check, the
+    # Docker HEALTHCHECK and the deployed frontend all read this route.
+    for key in ("status", "service", "version", "features"):
+        check(f"{key} is still present", key in body, str(sorted(body)))
+    check("status is unchanged", body["status"] == "healthy", str(body.get("status")))
+
+    check("uptime is reported", isinstance(body.get("uptime_seconds"), (int, float)))
+    check("uptime is positive", body["uptime_seconds"] > 0, str(body["uptime_seconds"]))
+
+    capacity = body.get("capacity") or {}
+    check("scheduled time is reported", "scheduled_seconds" in capacity, str(sorted(capacity)))
+    check("the ratio is reported", "scheduled_ratio" in capacity, str(sorted(capacity)))
+    ratio = capacity.get("scheduled_ratio")
+    # Capped at 1.0: a clock adjustment can briefly push it over, and a
+    # number above 100% reads as a bug rather than a measurement artefact.
+    check("the ratio is bounded to 0..1", isinstance(ratio, (int, float)) and 0.0 <= ratio <= 1.0,
+          str(ratio))
+    check("an unthrottled host reports close to 1", ratio > 0.5, str(ratio))
+    check("the gates travel with it", "gates" in capacity and "llm" in capacity["gates"],
+          str(sorted(capacity)))
+
+
 def main():
     print("=" * 70)
     print("BOUNDED CONCURRENCY")
@@ -318,6 +362,7 @@ def main():
     test_env_parsing_survives_nonsense()
     test_limit_is_never_zero()
     test_the_real_route_returns_a_cors_bearing_503()
+    test_health_reports_both_clocks()
 
     print("\n" + "=" * 70)
     print(f"RESULTS: {_passed} passed, {_failed} failed")
