@@ -121,6 +121,32 @@ export interface Assignment {
   invited_at: string;
 }
 
+/**
+ * The weighted integrity read for one attempt.
+ *
+ * Replaces summing every proctoring event into one count, which made a
+ * blocked copy worth as much as a second face on camera. `assessed: false`
+ * means nothing was being watched -- which is NOT the same as clean, and the
+ * panel must not render it as such.
+ */
+export interface IntegrityAssessment {
+  assessed: boolean;
+  score: number;
+  level: "none" | "low" | "medium" | "high";
+  /** At medium or above: worth a human look, never a verdict. */
+  flagged: boolean;
+  contributions: {
+    type: string;
+    count: number;
+    points: number;
+    description: string;
+    /** The innocent explanation. Shown so the flag is read as a prompt. */
+    caveat: string;
+  }[];
+  /** Signals this assessment could not have produced. */
+  not_monitored: string[];
+}
+
 export interface CandidatePanelRow {
   attempt_id: string;
   assessment_id: string;
@@ -129,6 +155,10 @@ export interface CandidatePanelRow {
   /** Percentage of available assessment points earned, 0-100. Not a blended rating. */
   overall_score: number | null;
   proctoring_summary: Record<string, number>;
+  /** Weighted read of proctoring_summary. Absent on older responses. */
+  integrity?: IntegrityAssessment;
+  /** True when the window closed before the candidate submitted. */
+  expired?: boolean;
   submitted_at: string | null;
   verdict: string;
 }

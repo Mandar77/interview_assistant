@@ -139,6 +139,15 @@ jobs:
         working-directory: backend
         run: python tests/test_attempt_timing.py
 
+      # The recruiter panel summed every proctoring event into one count, so
+      # a blocked copy weighed as much as a second face on camera, and an
+      # attempt nobody was watching was reported as "Clean". These assert the
+      # weighting, the saturation, and that an unmonitored attempt is never
+      # called clean.
+      - name: Integrity scoring tests
+        working-directory: backend
+        run: python tests/test_suspicion.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

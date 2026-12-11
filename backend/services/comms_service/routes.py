@@ -21,6 +21,7 @@ from models.platform_schemas import (
     RecruiterVerdict,
 )
 from services.auth_service.dependencies import get_employer_user
+from services.proctoring_service.suspicion import score_integrity
 from services.comms_service.mailer import (
     invite_email,
     result_email,
@@ -63,9 +64,25 @@ async def list_candidates(
         where["assessment_id"] = assessment_id
     attempts = await repo.find(ATTEMPTS, where=where, order_by="submitted_at")
 
+    # Assessments are fetched once and reused: the integrity read needs each
+    # attempt's permissions to know which signals could have fired at all,
+    # and a panel of fifty attempts usually spans two or three assessments.
+    assessment_cache: dict = {}
+
     panel = []
     for att in attempts:
         decision = await repo.get(DECISIONS, att["id"])
+
+        assessment_id = att.get("assessment_id")
+        if assessment_id not in assessment_cache:
+            assessment_cache[assessment_id] = await repo.get(ASSESSMENTS, assessment_id)
+        assessment = assessment_cache[assessment_id]
+
+        integrity = score_integrity(
+            att.get("proctoring_summary", {}),
+            (assessment or {}).get("permissions"),
+        )
+
         panel.append(
             {
                 "attempt_id": att["id"],
@@ -74,6 +91,12 @@ async def list_candidates(
                 "status": att.get("status"),
                 "overall_score": att.get("overall_score"),
                 "proctoring_summary": att.get("proctoring_summary", {}),
+                # The raw counts stay for anything already reading them. The
+                # weighted read is what the table should show: summing every
+                # event type made a blocked copy worth as much as a second
+                # face on camera.
+                "integrity": integrity.to_dict(),
+                "expired": att.get("expired", False),
                 "submitted_at": att.get("submitted_at"),
                 "verdict": (decision or {}).get("verdict", RecruiterVerdict.PENDING.value),
             }
@@ -98,6 +121,13 @@ async def candidate_detail(
         "events": events,
         "assessment_title": assessment.get("title") if assessment else None,
         "decision": decision,
+        # Carries its own contributions and caveats so the drawer can show
+        # what produced the number. A flag with no evidence beside it gets
+        # read as a verdict, which is exactly what it is not.
+        "integrity": score_integrity(
+            att.get("proctoring_summary", {}),
+            (assessment or {}).get("permissions"),
+        ).to_dict(),
     }
 
 

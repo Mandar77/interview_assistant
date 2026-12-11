@@ -42,12 +42,25 @@ vi.mock("../../auth/AuthContext", () => ({
   useAuth: () => ({ user: { id: "e1", username: "recruiter", role: "employer_admin" }, logout: vi.fn() }),
 }));
 
+function integrity(overrides: Record<string, unknown> = {}) {
+  return {
+    assessed: true,
+    score: 0,
+    level: "none",
+    flagged: false,
+    contributions: [],
+    not_monitored: [],
+    ...overrides,
+  };
+}
+
 function row(overrides: Record<string, unknown> = {}) {
   return {
     attempt_id: "at1",
     candidate_username: "dana",
     overall_score: 72,
     proctoring_summary: {},
+    integrity: integrity(),
     verdict: "pending_review",
     ...overrides,
   };
@@ -104,26 +117,53 @@ describe("the candidate table", () => {
     expect(await screen.findByText("No submissions yet")).toBeInTheDocument();
   });
 
-  it("marks a candidate with no proctoring events as clean", async () => {
+  it("marks a watched candidate with no signals as clean", async () => {
     renderPage();
     expect(await screen.findByText("Clean")).toBeInTheDocument();
   });
 
-  it("sums flags across every event type", async () => {
+  it("shows the level, not a count of events", async () => {
+    // The column used to print the sum of every proctoring event, which made
+    // a blocked copy worth as much as a second face on camera.
     candidates.mockResolvedValue([
-      row({ proctoring_summary: { tab_switch: 3, face_lost: 2, paste_blocked: 1 } }),
+      row({
+        proctoring_summary: { tab_switch: 3, face_lost: 2, paste_blocked: 1 },
+        integrity: integrity({ score: 41.2, level: "medium", flagged: true }),
+      }),
     ]);
     renderPage();
-    // Reporting only the largest type, or only the number of types, would
-    // show "3" here instead of "6".
-    expect(await screen.findByText("6 flags")).toBeInTheDocument();
+    expect(await screen.findByText("Medium")).toBeInTheDocument();
+    expect(screen.queryByText("6 flags")).not.toBeInTheDocument();
     expect(screen.queryByText("Clean")).not.toBeInTheDocument();
   });
 
-  it("says flag in the singular for one", async () => {
-    candidates.mockResolvedValue([row({ proctoring_summary: { tab_switch: 1 } })]);
+  it("will not call an unmonitored attempt clean", async () => {
+    // The most misleading thing this cell could say. No camera, no mic, no
+    // fullscreen means no evidence -- which is not the same as good evidence.
+    candidates.mockResolvedValue([
+      row({ integrity: integrity({ assessed: false, not_monitored: ["require_camera"] }) }),
+    ]);
     renderPage();
-    expect(await screen.findByText("1 flag")).toBeInTheDocument();
+    expect(await screen.findByText("Not monitored")).toBeInTheDocument();
+    expect(screen.queryByText("Clean")).not.toBeInTheDocument();
+  });
+
+  it("shows a high level distinctly from a medium one", async () => {
+    candidates.mockResolvedValue([
+      row({ integrity: integrity({ score: 71, level: "high", flagged: true }) }),
+    ]);
+    renderPage();
+    expect(await screen.findByText("High")).toBeInTheDocument();
+  });
+
+  it("falls back to raw counts for attempts recorded before the weighted read", async () => {
+    candidates.mockResolvedValue([
+      row({ integrity: undefined, proctoring_summary: { tab_switch: 3, face_lost: 2 } }),
+    ]);
+    renderPage();
+    // Deliberately "events", not "flags": these were never weighted, so
+    // presenting them as a judgement would be inventing one.
+    expect(await screen.findByText("5 events")).toBeInTheDocument();
   });
 
   it("survives a row whose proctoring summary is missing entirely", async () => {
@@ -149,6 +189,94 @@ describe("the decision drawer", () => {
     expect(candidateDetail).toHaveBeenCalledWith("at1");
     expect(screen.getByText("SDE Intern")).toBeInTheDocument();
     expect(screen.getByText("8/10")).toBeInTheDocument();
+  });
+
+  it("shows what produced the integrity level, not just the level", async () => {
+    // A level on its own reads as a verdict. The contributions are what make
+    // it a prompt for review.
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        integrity: {
+          assessed: true,
+          score: 45,
+          level: "medium",
+          flagged: true,
+          contributions: [
+            {
+              type: "multi_face_detected",
+              count: 1,
+              points: 35,
+              description: "Another face was visible",
+              caveat: "A reflection, a poster or someone walking past can trigger this.",
+            },
+            {
+              type: "tab_switch",
+              count: 8,
+              points: 10,
+              description: "The window lost focus 8 times",
+              caveat: "The noisiest signal here: OS dialogs and notifications both fire it.",
+            },
+          ],
+          not_monitored: [],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(screen.getByText("Another face was visible")).toBeInTheDocument();
+    expect(screen.getByText("The window lost focus 8 times")).toBeInTheDocument();
+    // Every contribution carries its innocent explanation. A reviewer who
+    // only ever sees the damning reading starts treating flags as findings.
+    expect(screen.getByText(/reflection, a poster/i)).toBeInTheDocument();
+    expect(screen.getByText(/noisiest signal/i)).toBeInTheDocument();
+    expect(screen.getByText(/reason to look, not a finding/i)).toBeInTheDocument();
+  });
+
+  it("says plainly when nothing was being watched", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        integrity: {
+          assessed: false,
+          score: 0,
+          level: "none",
+          flagged: false,
+          contributions: [],
+          not_monitored: ["require_camera", "require_mic"],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(screen.getByText(/no proctoring enabled/i)).toBeInTheDocument();
+    expect(screen.getByText(/not the same as a clean result/i)).toBeInTheDocument();
+  });
+
+  it("names the signals the score could not cover", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        integrity: {
+          assessed: true,
+          score: 10,
+          level: "low",
+          flagged: false,
+          contributions: [
+            { type: "tab_switch", count: 8, points: 10, description: "The window lost focus 8 times", caveat: "Noisy." },
+          ],
+          not_monitored: ["require_camera"],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    // Partial coverage has to be visible, or absence of camera signals reads
+    // as evidence that nothing happened on camera.
+    expect(screen.getByText(/not covered: camera/i)).toBeInTheDocument();
   });
 
   it("states plainly when no violations were recorded", async () => {
