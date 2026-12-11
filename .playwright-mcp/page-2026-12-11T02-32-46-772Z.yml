@@ -1,0 +1,54 @@
+- generic [ref=f2e126]:
+  - banner [ref=f2e131]:
+    - generic [ref=f2e133]:
+      - generic [ref=f2e134]:
+        - heading "Interview Assistant" [level=1] [ref=f2e135]
+        - generic [ref=f2e136]: Question 1 of 3
+      - generic [ref=f2e137]:
+        - generic [ref=f2e138]:
+          - generic [ref=f2e139]: Mic
+          - generic [ref=f2e146]: Offline
+        - generic [ref=f2e148]: 0:00
+  - generic [ref=f2e153]:
+    - generic [ref=f2e154]:
+      - generic [ref=f2e155]:
+        - heading "📹 Video Feed" [level=3] [ref=f2e157]
+        - paragraph [ref=f2e163]: Starting camera...
+      - generic [ref=f2e164]:
+        - heading "Recording controls" [level=3] [ref=f2e165]
+        - generic [ref=f2e170]:
+          - button "Start answer" [disabled] [ref=f2e171]
+          - button "Stop answer" [disabled] [ref=f2e175]
+        - paragraph [ref=f2e179]: Click 'Start Answer' when ready.
+      - generic [ref=f2e180]:
+        - heading "Progress" [level=3] [ref=f2e181]
+        - generic [ref=f2e185]:
+          - generic [ref=f2e186]:
+            - generic [ref=f2e187]: "1"
+            - paragraph [ref=f2e189]: Our ingestion pipeline processes 40M eve...
+          - generic [ref=f2e190]:
+            - generic [ref=f2e191]: "2"
+            - paragraph [ref=f2e193]: Processing 40M events per day results in...
+          - generic [ref=f2e194]:
+            - generic [ref=f2e195]: "3"
+            - paragraph [ref=f2e197]: As the owner of the ingestion pipeline, ...
+    - generic [ref=f2e198]:
+      - generic [ref=f2e200]:
+        - generic [ref=f2e201]:
+          - generic [ref=f2e202]:
+            - generic [ref=f2e203]: technical
+            - generic [ref=f2e204]: medium
+            - generic [ref=f2e205]: 7 min
+          - generic [ref=f2e209]:
+            - generic [ref=f2e210]: FastAPI
+            - generic [ref=f2e211]: Redis
+            - generic [ref=f2e212]: Scalability
+        - paragraph [ref=f2e214]: Our ingestion pipeline processes 40M events daily through a FastAPI gateway. To prevent downstream system overload, we need a distributed rate-limiting and deduplication layer. How would you implement a sliding-window rate limiter using Redis and FastAPI dependencies? Specifically, address how you would handle 'idempotency keys' for these 40M events to ensure an event isn't processed twice if the upstream service retries due to a 504 Gateway Timeout.
+        - generic [ref=f2e215]:
+          - paragraph [ref=f2e216]: Evaluation focus
+          - list [ref=f2e219]:
+            - listitem [ref=f2e220]: Knowledge of Redis data structures like Sorted Sets (ZSET) for sliding windows
+            - listitem [ref=f2e222]: Understanding of FastAPI dependency injection for reusable logic
+            - listitem [ref=f2e224]: Ability to handle race conditions in a distributed environment (Lua scripts or locks)
+            - listitem [ref=f2e226]: Awareness of memory management in Redis for high-volume event keys
+      - button "← Exit Interview" [ref=f2e229]

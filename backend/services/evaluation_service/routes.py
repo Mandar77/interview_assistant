@@ -49,6 +49,18 @@ class EvaluationRequest(BaseModel):
     language_metrics: Optional[Dict[str, Any]] = None
     body_language_metrics: Optional[Dict[str, Any]] = None
     timing_metrics: Optional[Dict[str, Any]] = None
+    # Code the candidate submitted, when this answer is them explaining it.
+    #
+    # Supplying it turns on the grounding dimension, which asks whether the
+    # explanation is true of THIS code rather than merely sensible. Omitted
+    # for every other kind of answer: with nothing to be grounded in, the
+    # question only invites a confabulated score.
+    #
+    # Capped here as well as in the scorer, because an unbounded field on a
+    # public endpoint is a cost and a context-overflow problem before it is
+    # ever a grading one.
+    reference_code: Optional[str] = Field(None, max_length=50_000)
+    reference_language: str = Field("python", max_length=32)
 
 
 class DimensionScoreResponse(BaseModel):
@@ -212,7 +224,9 @@ def evaluate_interview_response(request: EvaluationRequest):
                 language_metrics=request.language_metrics,
                 body_language_metrics=request.body_language_metrics,
                 timing_metrics=request.timing_metrics,
-                interview_type=request.interview_type
+                interview_type=request.interview_type,
+                reference_code=request.reference_code,
+                reference_language=request.reference_language,
             )
 
         return _to_response(result)

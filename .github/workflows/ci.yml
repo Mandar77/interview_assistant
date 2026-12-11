@@ -156,6 +156,15 @@ jobs:
         working-directory: backend
         run: python tests/test_defence.py
 
+      # The technical engine used to see the question and the answer and
+      # nothing else, so a confident explanation of a solution that is not
+      # the one on screen graded as a strong answer. These assert that
+      # grounding gates the score, that the two gates are independent, and
+      # that no code means no grounding dimension at all.
+      - name: Grounding tests
+        working-directory: backend
+        run: python tests/test_grounding.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
