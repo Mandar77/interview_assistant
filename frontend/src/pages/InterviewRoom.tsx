@@ -8,7 +8,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useInterviewSession } from "../hooks/useInterviewSession";
 import { useSpeechWebSocket } from "../hooks/useSpeechWebSocket";
-import { api } from "../api/client";
+import { api, describeRequestFailure } from "../api/client";
 import AudioRecorder from "../components/AudioRecorder";
 import CameraPreview, { BodyLanguageMetrics } from "../components/CameraPreview";
 import CodeEditor from "../components/CodeEditor";
@@ -157,16 +157,17 @@ export default function InterviewRoom() {
         // can act on. Previously this dropped the job description entirely and
         // said only "please try again", so a timeout looked identical to a
         // genuine failure and the whole form had to be retyped.
-        const axiosErr = error as { code?: string; response?: { status?: number } };
-        const timedOut =
-          axiosErr?.code === "ECONNABORTED" || /timeout/i.test(String(error));
-        const status = axiosErr?.response?.status;
-
-        const reason = timedOut
-          ? "The AI took too long to respond. This usually means the model provider is busy — your job description has been kept, so you can try again right away."
-          : status
-            ? `The server returned an error (${status}). Your job description has been kept.`
-            : "Couldn't reach the server. Your job description has been kept.";
+        //
+        // The wording now lives in api/client.ts so every screen explains the
+        // same failure the same way, and so "the server is busy" stops being
+        // reported as "couldn't reach the server" -- a capacity 503 and a dead
+        // host send the reader somewhere completely different. By the time we
+        // land here the client has already retried once, so this really is the
+        // second failure, not the first.
+        const reason = describeRequestFailure(
+          error,
+          "Your job description has been kept, so you can try again right away.",
+        );
 
         navigate("/", {
           state: {

@@ -51,7 +51,16 @@ vi.mock("react-router-dom", async () => {
 // ---------------------------------------------------------------------------
 const apiPost = vi.fn();
 const apiGet = vi.fn();
-vi.mock("../api/client", () => ({ api: { post: (...a: unknown[]) => apiPost(...a), get: (...a: unknown[]) => apiGet(...a) } }));
+// Only the axios instance is replaced. describeRequestFailure is the real one,
+// because the wording it produces is exactly what these tests assert on --
+// stubbing it would leave the message itself untested while still looking green.
+vi.mock("../api/client", async () => {
+  const actual = await vi.importActual<typeof import("../api/client")>("../api/client");
+  return {
+    ...actual,
+    api: { post: (...a: unknown[]) => apiPost(...a), get: (...a: unknown[]) => apiGet(...a) },
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Speech WebSocket
@@ -240,13 +249,43 @@ describe("when generation fails", () => {
   });
 
   it("names the status code when the server answered with one", async () => {
-    apiPost.mockRejectedValue({ response: { status: 503 }, message: "Service Unavailable" });
+    apiPost.mockRejectedValue({ response: { status: 500 }, message: "Internal Server Error" });
     render(<InterviewRoom />);
 
     await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
     const [, opts] = navigate.mock.calls[0];
-    expect(opts.state.error).toContain("(503)");
+    expect(opts.state.error).toContain("(500)");
     expect(opts.state.restore).toEqual(CONFIG);
+  });
+
+  it("says the server is busy rather than broken when it is saturated", async () => {
+    // Our own concurrency gate. Reporting this as "couldn't reach the server"
+    // sends the candidate to check their wifi over a problem that clears on
+    // its own in seconds.
+    apiPost.mockRejectedValue({
+      response: {
+        status: 503,
+        data: { detail: "The server is busy generating for other people right now." },
+      },
+    });
+    render(<InterviewRoom />);
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    const [, opts] = navigate.mock.calls[0];
+    // Prefers the server's own wording, which was written for a candidate.
+    expect(opts.state.error).toContain("busy generating for other people");
+    expect(opts.state.error).not.toMatch(/couldn't reach/i);
+    expect(opts.state.restore).toEqual(CONFIG);
+  });
+
+  it("calls a platform 502 brief rather than unreachable", async () => {
+    apiPost.mockRejectedValue({ response: { status: 502 } });
+    render(<InterviewRoom />);
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    const [, opts] = navigate.mock.calls[0];
+    expect(opts.state.error).toMatch(/too busy to answer/i);
+    expect(opts.state.error).toMatch(/try again/i);
   });
 
   it("says the server was unreachable when there was no response at all", async () => {

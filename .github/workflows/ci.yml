@@ -121,6 +121,15 @@ jobs:
         working-directory: backend
         run: python tests/test_path_traversal.py
 
+      # Question generation is a sync `def`, so FastAPI runs it in the 40-thread
+      # pool -- forty concurrent model calls on a 512 MB / 0.1-CPU instance.
+      # Production failed roughly two calls in five while /health stayed green,
+      # so nothing watching the service noticed. These assert the cap holds,
+      # releases, and refuses with a CORS-bearing 503 rather than a 500.
+      - name: Bounded concurrency tests
+        working-directory: backend
+        run: python tests/test_concurrency.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

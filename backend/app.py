@@ -15,6 +15,7 @@ from db import get_repository
 # unauthenticated caller on /readyz. Everything else is reported by type only.
 _SAFE_TO_SURFACE = (RuntimeError,)
 from utils.rate_limit import RateLimitMiddleware
+from utils.concurrency import gate_stats
 from utils.error_tracking import init_error_tracking
 from utils.observability import (
     RequestContextMiddleware,
@@ -25,6 +26,27 @@ from contextlib import asynccontextmanager
 import logging
 import sys
 import os
+import time
+
+# Wall-clock origin for the uptime reported by /health. A reset here is the
+# only way an out-of-memory restart is visible from outside the box.
+_STARTED_MONOTONIC = time.monotonic()
+
+
+def _rss_mb():
+    """Resident set size in MB, or None where it cannot be read.
+
+    Straight from /proc rather than psutil: the hosted image installs
+    requirements.ci.txt and deliberately carries no dependency that exists
+    only to print a number. Returns None off Linux (developer laptops), which
+    the caller omits from the response rather than reporting as zero.
+    """
+    try:
+        with open("/proc/self/statm", "r", encoding="ascii") as fh:
+            resident_pages = int(fh.read().split()[1])
+        return round(resident_pages * os.sysconf("SC_PAGE_SIZE") / (1024 * 1024), 1)
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
 
 # Add paths for imports
 sys.path.insert(0, ".")
@@ -74,13 +96,24 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"✗ Ollama check failed: {e}")
     
-    # Check spaCy
+    # Report on the spaCy model the skill parser already loaded at import.
+    #
+    # This used to call spacy.load("en_core_web_sm") itself and bind the result
+    # to a local that went out of scope one line later. The model was therefore
+    # loaded twice -- once by services/question_service/skill_parser.py at
+    # import time, and once here to be thrown away -- so startup paid for a
+    # second copy of the pipeline and got a log line for it. On a 512 MB
+    # instance that spare copy is not free, and transient allocator pressure
+    # during startup is exactly when an out-of-memory kill is cheapest to
+    # trigger. Ask the parser what it has instead of loading anything.
     try:
-        import spacy
-        nlp = spacy.load("en_core_web_sm")
-        logger.info("✓ spaCy model loaded")
+        from services.question_service.skill_parser import nlp as _skill_nlp
+        if _skill_nlp is not None:
+            logger.info("✓ spaCy model loaded (shared with the skill parser)")
+        else:
+            logger.warning("✗ spaCy model not available; skill extraction is rule-based only")
     except Exception as e:
-        logger.warning(f"✗ spaCy model not available: {e}")
+        logger.warning(f"✗ spaCy check failed: {e}")
     
     # Check Whisper
     try:
@@ -245,22 +278,49 @@ def readiness(response: Response):
 
 @app.get("/health")
 def health_check():
-    """Back-compat alias for /readyz.
+    """Back-compat alias for /readyz, plus the capacity signals.
 
     Render's health check, the Docker HEALTHCHECK and the deployed frontend all
-    point here, so it keeps working and keeps its original response shape. New
-    probes should use /livez or /readyz, which answer different questions.
+    point here, so the original keys are unchanged and nothing that reads them
+    breaks. The additions exist because of a failure this endpoint actively
+    hid: question generation was failing intermittently in production -- a 503
+    served instantly, a 502 after 21 s -- while this route answered 200 in
+    0.2 s throughout. Every signal said healthy while the product's main
+    action was failing about two times in five.
+
+    What the new fields are for:
+
+    * `uptime_seconds` -- an unexpected reset is a restart, which is how an
+      out-of-memory kill looks from outside. Without it, a crash-and-restart
+      and a brief network blip are indistinguishable from here.
+    * `rss_mb` -- the hosted tier has 512 MB. Watching this approach it is the
+      difference between diagnosing an OOM and guessing at one.
+    * `gates` -- how often work was refused for want of capacity. `rejected`
+      climbing means the box needs more room, not that the code is broken.
+
+    None of this is authentication-sensitive: it is coarse operational
+    telemetry about our own process, with no user data and no configuration
+    values in it.
     """
-    return {
+    body = {
         "status": "healthy",
         "service": "interview-assistant",
         "version": "0.2.0",
+        "uptime_seconds": round(time.monotonic() - _STARTED_MONOTONIC, 1),
         "features": {
             "websocket_streaming": True,
             "batch_processing": True,
             "session_persistence": True
-        }
+        },
+        "capacity": {
+            "gates": gate_stats(),
+        },
     }
+
+    rss = _rss_mb()
+    if rss is not None:
+        body["capacity"]["rss_mb"] = rss
+    return body
 
 
 @app.get("/api/v1/config")

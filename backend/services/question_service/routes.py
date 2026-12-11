@@ -6,6 +6,7 @@ Location: backend/services/question_service/routes.py
 from fastapi import APIRouter, HTTPException
 
 from utils.errors import internal_error
+from utils.concurrency import LLM_GATE
 from utils.observability import request_id_var
 from fastapi.responses import StreamingResponse
 from typing import List, Optional, AsyncGenerator
@@ -239,10 +240,15 @@ def generate_interview_questions(request: QuestionRequest):
     try:
         logger.info(f"Generating {request.num_questions} {request.interview_type.value} questions")
         
-        skills = parse_job_description(request.job_description, use_llm=False)
-        skills_used = request.focus_skills or [s.skill for s in skills[:10]]
-        
-        questions = generate_questions(request)
+        # Both halves are inside the gate: the spaCy parse is the CPU-heavy
+        # part and the model call is the memory-heavy one, and it is their sum
+        # that the hosted box cannot run forty of at once. See
+        # utils/concurrency.py for why a token bucket does not cover this.
+        with LLM_GATE:
+            skills = parse_job_description(request.job_description, use_llm=False)
+            skills_used = request.focus_skills or [s.skill for s in skills[:10]]
+
+            questions = generate_questions(request)
         
         return QuestionGenerationResponse(
             used_fallback=any(getattr(q, "is_fallback", False) for q in questions),
@@ -251,6 +257,10 @@ def generate_interview_questions(request: QuestionRequest):
             total_count=len(questions)
         )
         
+    except HTTPException:
+        # Includes the gate's 503. Relabelling "busy, retry shortly" as an
+        # internal error would tell the client the opposite of the truth.
+        raise
     except Exception as e:
         logger.error(f"Question generation failed: {e}")
         raise internal_error(e, "Question generation failed")
@@ -303,11 +313,12 @@ async def generate_interview_questions_stream(request: QuestionRequest):
 def generate_single_question(request: SingleQuestionRequest):
     """Generate a single question for a specific skill."""
     try:
-        question = question_generator.generate_single(
-            skill=request.skill,
-            interview_type=request.interview_type,
-            difficulty=request.difficulty
-        )
+        with LLM_GATE:
+            question = question_generator.generate_single(
+                skill=request.skill,
+                interview_type=request.interview_type,
+                difficulty=request.difficulty
+            )
         
         if not question:
             raise HTTPException(status_code=500, detail="Failed to generate question")
@@ -325,12 +336,13 @@ def generate_single_question(request: SingleQuestionRequest):
 def generate_adaptive_questions(request: AdaptiveQuestionRequest):
     """Generate questions that adapt based on previous performance."""
     try:
-        questions = question_generator.generate_adaptive(
-            job_description=request.job_description,
-            previous_scores=request.previous_scores,
-            target_categories=request.target_categories,
-            asked_questions=request.asked_questions,
-        )
+        with LLM_GATE:
+            questions = question_generator.generate_adaptive(
+                job_description=request.job_description,
+                previous_scores=request.previous_scores,
+                target_categories=request.target_categories,
+                asked_questions=request.asked_questions,
+            )
         
         weak_areas = [
             cat for cat, score in request.previous_scores.items()
@@ -345,6 +357,8 @@ def generate_adaptive_questions(request: AdaptiveQuestionRequest):
             total_count=len(questions)
         )
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Adaptive question generation failed: {e}")
         raise internal_error(e, "Request")
