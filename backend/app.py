@@ -341,21 +341,48 @@ async def runtime_config():
 
     exec_enabled = code_execution_enabled()
 
+    # Practice coding questions no longer need a server sandbox.
+    #
+    # They used to be hidden outright here, because Judge0 needs privileged
+    # Docker and no free no-card host allows it. The frontend now runs Python
+    # in the browser (Pyodide, CPython compiled to WebAssembly) on the
+    # candidate's own machine, which costs this tier nothing.
+    #
+    # That is sufficient for practice and insufficient for assessment, and the
+    # two flags below say exactly which is which. A candidate with devtools can
+    # make the browser runner claim anything, so an employer's score must still
+    # come from the server -- `code_execution` stays false here and the
+    # assessment builder keeps refusing auto-scored coding questions. What
+    # changes is that someone practising alone can now attempt one.
     return {
         "deployment_tier": "owned" if settings.llm_provider == "ollama" else "fast",
         "providers": {
             "llm": settings.llm_provider,
             "stt": settings.stt_provider,
-            "exec": settings.exec_provider,
+            "exec": settings.exec_provider if exec_enabled else "browser",
         },
         "features": {
+            # Server-side, trustworthy, usable for grading.
             "code_execution": exec_enabled,
-            # OA questions are only useful when their submissions can be run.
-            "oa_questions": exec_enabled,
+            # Client-side, untrusted, practice only. The frontend still checks
+            # that the browser actually supports it before relying on this.
+            "browser_code_execution": True,
+            # Practice coding questions are offered either way now.
+            "oa_questions": True,
             "websocket_streaming": True,
             "body_language": True,
         },
-        "notices": {} if exec_enabled else {"code_execution": CODE_EXECUTION_DISABLED_MESSAGE},
+        "notices": (
+            {}
+            if exec_enabled
+            else {
+                "code_execution": CODE_EXECUTION_DISABLED_MESSAGE,
+                "browser_code_execution": (
+                    "Coding questions run Python in your browser. Results are for your own "
+                    "practice and are not verified by the server."
+                ),
+            }
+        ),
     }
 
 

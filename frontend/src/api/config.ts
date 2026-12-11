@@ -18,7 +18,15 @@ export interface RuntimeConfig {
   deployment_tier: "fast" | "owned";
   providers: { llm: string; stt: string; exec: string };
   features: {
+    /** Server-side execution. Trustworthy; the only thing a grade may rest on. */
     code_execution: boolean;
+    /**
+     * Python in the candidate's own browser, via Pyodide. Practice only --
+     * anyone with devtools can make it say what they like, so it never feeds
+     * an employer-visible score. It exists because the hosted tier has no
+     * sandbox and hiding a whole question type was the worse answer.
+     */
+    browser_code_execution?: boolean;
     oa_questions: boolean;
     websocket_streaming: boolean;
     body_language: boolean;

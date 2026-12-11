@@ -124,6 +124,27 @@ describe("the Coding (OA) capability gate", () => {
     );
   });
 
+  it("says where the code runs when there is no server sandbox", async () => {
+    // The hosted tier offers coding questions by running Python in the
+    // browser. The old copy apologised for a feature that now works; the new
+    // line sets the expectation that this is practice feedback.
+    runtimeConfig = config({ oa_questions: true, code_execution: false });
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText(/run Python in your browser/i)).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/doesn't have/i)).not.toBeInTheDocument();
+    expect(typeButtons()).toContain("Coding (OA)");
+  });
+
+  it("says nothing about the browser when the server can run code", async () => {
+    runtimeConfig = config({ oa_questions: true, code_execution: true });
+    renderPage();
+    await waitFor(() => expect(typeButtons()).toContain("Coding (OA)"));
+    expect(screen.queryByText(/run Python in your browser/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/code-execution backend/i)).not.toBeInTheDocument();
+  });
+
   it("does not restart an OA interview that was restored from a failed attempt", async () => {
     // Someone whose OA start failed is sent back with interviewType: "oa".
     // The gate has to override the restore, or the same start fails again.

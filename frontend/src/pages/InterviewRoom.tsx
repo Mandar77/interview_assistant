@@ -18,6 +18,15 @@ import ScreenCaptureManager from "../components/ScreenCaptureManager";
 import { Select } from "../ui";
 import { formatScore, getScoreTone } from "../lib/utils";
 import {
+  browserExecutionSupported,
+  disposeRunner,
+  prewarmRunner,
+  runInBrowser,
+  visibleTests,
+  type TestRunResult,
+} from "../lib/codeRunner";
+import { getRuntimeConfig } from "../api/config";
+import {
   AlertTriangle, Check, Clock, Code2, Eye, Hand, LayoutGrid, Lightbulb,
   ListChecks, Mic, MicOff, Network, ScanLine, Search, Smile, Target,
 } from "lucide-react";
@@ -76,6 +85,10 @@ export default function InterviewRoom() {
   const [statementCollapsed, setStatementCollapsed] = useState(false);
   const [testResults, setTestResults] = useState<any>(null);
   const [isRunningCode, setIsRunningCode] = useState(false);
+  // Which engine runs a Run. True only when this backend has a real sandbox;
+  // otherwise Python runs in the candidate's browser and nothing an employer
+  // sees may rest on the result.
+  const [serverExecution, setServerExecution] = useState(false);
   const [codeEvaluation, setCodeEvaluation] = useState<any>(null);
   const codeHistoryRef = useRef<Map<number, { code: string; language: string; evaluation: any }[]>>(new Map());
 
@@ -203,6 +216,31 @@ export default function InterviewRoom() {
     setStatementCollapsed(false);
   }, [currentQuestion?.id]);
 
+  // Which engine will run the code here.
+  useEffect(() => {
+    let cancelled = false;
+    getRuntimeConfig().then((cfg) => {
+      if (!cancelled) setServerExecution(Boolean(cfg.features.code_execution));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Start downloading CPython the moment a coding question appears, rather
+  // than when Run is pressed. The first run pulls ~10 MB and boots an
+  // interpreter; paying for that after the click makes the button look broken
+  // for most of a minute, which on a timed question is not a cosmetic problem.
+  useEffect(() => {
+    if (currentQuestion?.interview_type !== "oa") return;
+    if (serverExecution || !browserExecutionSupported()) return;
+    prewarmRunner();
+  }, [currentQuestion?.interview_type, serverExecution]);
+
+  // Leaving the interview kills the interpreter. A worker holding a WASM heap
+  // would otherwise survive the route change for the rest of the session.
+  useEffect(() => () => disposeRunner(), []);
+
   // Reset diagram captures when question changes (for system design)
   useEffect(() => {
     if (currentQuestion?.interview_type === 'system_design') {
@@ -328,7 +366,18 @@ export default function InterviewRoom() {
     }
   }, [diagramCaptures, answers, currentQuestionIndex, sessionId, currentQuestion]);
 
-  // Run code with test cases
+  // Run code with test cases.
+  //
+  // Two engines, chosen by what this deployment actually has. The server
+  // (Judge0) when it is configured; otherwise Python in the candidate's own
+  // browser via Pyodide. The browser path is what makes coding questions
+  // exist at all on the hosted tier, where privileged Docker is unavailable
+  // and the whole question type used to be hidden.
+  //
+  // Only visible tests ever go to the browser. The hidden ones are the answer
+  // key, and a client-side pass on them would mean nothing even if it were
+  // safe to ship them -- which it is not. That split is enforced inside
+  // runInBrowser, which throws rather than trusting callers to remember.
   const handleRunCode = useCallback(async (code: string) => {
     if (!currentQuestion?.test_cases || currentQuestion.test_cases.length === 0) {
       alert("No test cases available for this question");
@@ -339,19 +388,35 @@ export default function InterviewRoom() {
     setTestResults(null);
 
     try {
-      const response = await api.post('/code-execution/execute-tests', {
-        code: code,
-        language: selectedLanguage,
-        test_cases: currentQuestion.test_cases.map((tc: any) => ({
-          input: tc.input,
-          expected_output: tc.expected_output,
-          description: tc.description,
-          is_hidden: tc.is_hidden
-        })),
-        timeout: 5
-      });
+      let data: TestRunResult;
 
-      setTestResults(response.data);
+      if (serverExecution) {
+        const response = await api.post('/code-execution/execute-tests', {
+          code: code,
+          language: selectedLanguage,
+          test_cases: currentQuestion.test_cases.map((tc: any) => ({
+            input: tc.input,
+            expected_output: tc.expected_output,
+            description: tc.description,
+            is_hidden: tc.is_hidden
+          })),
+          timeout: 5
+        });
+        data = { ...response.data, engine: "server", verified: true };
+      } else if (selectedLanguage !== "python") {
+        // Pyodide is CPython; there is no in-browser Java or C++ worth
+        // shipping. Saying so is better than running the Python harness over
+        // Java source and reporting a syntax error the candidate cannot act on.
+        alert(
+          "This deployment runs code in your browser, which only supports Python. " +
+          "Switch the language to Python to run your tests."
+        );
+        return;
+      } else {
+        data = await runInBrowser(code, visibleTests(currentQuestion.test_cases));
+      }
+
+      setTestResults(data);
 
       if (!codeHistoryRef.current.has(currentQuestionIndex)) {
         codeHistoryRef.current.set(currentQuestionIndex, []);
@@ -359,7 +424,7 @@ export default function InterviewRoom() {
       codeHistoryRef.current.get(currentQuestionIndex)!.push({
         code: code,
         language: selectedLanguage,
-        evaluation: response.data
+        evaluation: data
       });
 
     } catch (error: any) {
@@ -368,7 +433,7 @@ export default function InterviewRoom() {
     } finally {
       setIsRunningCode(false);
     }
-  }, [currentQuestion, selectedLanguage, currentQuestionIndex]);
+  }, [currentQuestion, selectedLanguage, currentQuestionIndex, serverExecution]);
 
   // Evaluate code comprehensively
   const handleEvaluateCode = useCallback(async () => {
