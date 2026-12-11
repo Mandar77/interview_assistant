@@ -219,6 +219,13 @@ class EvaluationRequest(BaseModel):
     language_metrics: Optional[LanguageMetrics] = None
     body_language_metrics: Optional[dict] = None
     timing_metrics: Optional[dict] = None
+    # Code the candidate submitted, when this answer is them explaining it.
+    # Supplying it turns on the grounding dimension, which asks whether the
+    # explanation is actually true of THIS code rather than merely sensible.
+    # Omitted for every other kind of answer, where there is nothing to be
+    # grounded in and the question would only invite a confabulated score.
+    reference_code: Optional[str] = None
+    reference_language: str = "python"
 
 
 class EvaluationResult(BaseModel):

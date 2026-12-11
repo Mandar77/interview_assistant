@@ -30,6 +30,28 @@ import { AlertTriangle, Check, Loader2, MessageSquare, Mic, Square } from "lucid
 
 import { getDefenceQuestions, type DefenceQuestion } from "../api/config";
 
+/**
+ * The transcriber id for one defence answer.
+ *
+ * Defined here beside its parser so the two cannot drift. The owning
+ * question id is embedded because the results page needs it to find the code
+ * this answer explains -- a grader handed the explanation without the code
+ * is back to judging whether it sounds plausible.
+ */
+export function defenceAnswerId(questionId: string, index: number): string {
+  return `defence::${questionId}::${index}`;
+}
+
+/** The question id inside a defence answer id, or null if it is not one. */
+export function ownerQuestionId(answerId: string): string | null {
+  if (!answerId?.startsWith("defence::")) return null;
+  const parts = answerId.split("::");
+  // Exactly three parts, and a non-empty middle. A question id containing
+  // "::" would split further; returning null there is correct, because the
+  // id we would reconstruct could match the wrong question.
+  return parts.length === 3 && parts[1] ? parts[1] : null;
+}
+
 /** Human labels for the focus tags the generator attaches. */
 const FOCUS_LABELS: Record<string, string> = {
   design_choice: "Design choice",
@@ -40,6 +62,13 @@ const FOCUS_LABELS: Record<string, string> = {
 };
 
 interface Props {
+  /** The interview question this solution answers.
+   *
+   * Travels into the transcriber id so the results page can find its way
+   * back to the code afterwards. Without it a defence transcript is just a
+   * loose answer, and the grader cannot be given the code it is an
+   * explanation OF -- which is the whole point of grading it. */
+  questionId: string;
   code: string;
   language: string;
   problemStatement?: string;
@@ -56,6 +85,7 @@ interface Props {
 type Phase = "idle" | "loading" | "ready" | "failed";
 
 export default function CodeDefence({
+  questionId,
   code,
   language,
   problemStatement,
@@ -117,7 +147,7 @@ export default function CodeDefence({
 
   const start = () => {
     if (!current || !connected) return;
-    onStartQuestion(`defence-${index}`, current.question);
+    onStartQuestion(defenceAnswerId(questionId, index), current.question);
     setRecording(true);
   };
 

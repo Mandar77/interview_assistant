@@ -24,7 +24,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import CodeDefence from "./CodeDefence";
+import CodeDefence, { defenceAnswerId, ownerQuestionId } from "./CodeDefence";
 
 const getDefenceQuestions = vi.fn();
 vi.mock("../api/config", () => ({
@@ -50,6 +50,7 @@ function questions(n = 2, over: Record<string, unknown> = {}) {
 function renderDefence(props: Partial<React.ComponentProps<typeof CodeDefence>> = {}) {
   return render(
     <CodeDefence
+      questionId="q-oa-1"
       code={CODE}
       language="python"
       problemStatement="Find two numbers that sum to a target."
@@ -69,6 +70,40 @@ const doneButton = () => screen.getByRole("button", { name: /^done$/i });
 beforeEach(() => {
   vi.clearAllMocks();
   getDefenceQuestions.mockResolvedValue({ questions: questions(2), used_fallback: false });
+});
+
+describe("the answer id", () => {
+  // This is the link that lets the results page find the code a defence
+  // answer explains. Break it and grading silently falls back to judging
+  // whether the explanation sounds plausible -- which is exactly what the
+  // grounding dimension exists to stop.
+  it("round-trips the owning question", () => {
+    expect(ownerQuestionId(defenceAnswerId("q-oa-1", 0))).toBe("q-oa-1");
+    expect(ownerQuestionId(defenceAnswerId("abc-123-def", 2))).toBe("abc-123-def");
+  });
+
+  it("distinguishes answers to the same question", () => {
+    expect(defenceAnswerId("q1", 0)).not.toBe(defenceAnswerId("q1", 1));
+  });
+
+  it("returns null for anything that is not a defence answer", () => {
+    // Ordinary interview answers go through the same code path, and must
+    // not be handed some other question's code to be graded against.
+    expect(ownerQuestionId("q-oa-1")).toBeNull();
+    expect(ownerQuestionId("")).toBeNull();
+    expect(ownerQuestionId("defence-0")).toBeNull(); // the old, lossy format
+  });
+
+  it("refuses an id it cannot parse unambiguously", () => {
+    // A question id containing the separator would split further, and the
+    // id we reconstructed could match a different question. Returning null
+    // grades the answer without code, which is merely weaker -- attaching
+    // the WRONG code would accuse someone of contradicting a solution that
+    // was never theirs.
+    expect(ownerQuestionId("defence::a::b::2")).toBeNull();
+    expect(ownerQuestionId("defence::")).toBeNull();
+    expect(ownerQuestionId("defence::::0")).toBeNull();
+  });
 });
 
 describe("starting", () => {
@@ -136,7 +171,7 @@ describe("answering", () => {
     // Its own id, so the transcript lands in the session payload beside
     // every other answer and is graded by the same engines.
     expect(onStartQuestion).toHaveBeenCalledWith(
-      "defence-0",
+      "defence::q-oa-1::0",
       "Why did you choose a dict for seen? (1)",
     );
   });
@@ -157,6 +192,7 @@ describe("answering", () => {
     getDefenceQuestions.mockResolvedValue({ questions: questions(2), used_fallback: false });
     render(
       <CodeDefence
+        questionId="q-oa-1"
         code={CODE}
         language="python"
         connected={false}

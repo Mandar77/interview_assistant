@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Code2, Lightbulb, Mic, Target } from "lucide-react";
 import { api } from "../api/client";
+import { ownerQuestionId } from "../components/CodeDefence";
 import { Badge, Button, Card } from "../ui";
 import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
@@ -104,6 +105,17 @@ export default function ResultsDashboard() {
                 });
                 return { ...codeEvalResponse.data, question_id: q.question_id, is_code_question: true };
               }
+              // A defence answer is the candidate explaining code they
+              // submitted, so the grader is given that code. Without it the
+              // engine can only judge whether the explanation sounds
+              // plausible -- which is precisely what someone who had an AI
+              // write the solution and never read it would score well on.
+              const defendedId = ownerQuestionId(q.question_id);
+              const defended = defendedId
+                ? sessionData.questions.find((other: any) => other.question_id === defendedId)
+                : null;
+              const lastCode = defended?.code_submissions?.at(-1);
+
               const response = await api.post("/evaluation/evaluate", {
                 session_id: sessionId,
                 question_id: q.question_id,
@@ -113,6 +125,12 @@ export default function ResultsDashboard() {
                 speech_metrics: q.speech_metrics,
                 language_metrics: q.language_metrics,
                 body_language_metrics: q.body_language_metrics,
+                ...(lastCode?.code
+                  ? {
+                      reference_code: lastCode.code,
+                      reference_language: lastCode.language || "python",
+                    }
+                  : {}),
               });
               return { ...response.data, is_code_question: false };
             } catch (error) {

@@ -869,6 +869,7 @@ export default function InterviewRoom() {
                     spoken through the same transcriber and graded by the
                     same five engines as every other answer. */}
                 <CodeDefence
+                  questionId={currentQuestion?.id ?? ""}
                   code={currentCode}
                   language={selectedLanguage}
                   problemStatement={currentQuestion?.question}

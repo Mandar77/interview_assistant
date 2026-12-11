@@ -140,6 +140,7 @@ EVALUATION_ENGINES: Dict[str, Dict[str, Any]] = {
         "source": "llm_evaluation",
         "dimensions": [
             "relevance",
+            "grounding",
             "technical_correctness",
             "problem_solving",
             "system_design",
@@ -178,6 +179,7 @@ EVALUATION_ENGINES: Dict[str, Dict[str, Any]] = {
 
 DIMENSION_NAMES = {
     "relevance": "Relevance to the Question",
+    "grounding": "Grounded in the Submitted Code",
     "technical_correctness": "Technical Accuracy",
     "problem_solving": "Problem-Solving Approach",
     "system_design": "System Design Quality",
@@ -198,6 +200,28 @@ DIMENSION_NAMES = {
 # scaled down proportionally. An answer that does not address the question
 # cannot earn technical credit no matter how well it is expressed.
 RELEVANCE_GATE = 70.0
+
+# Grounding gate, used only when the answer is explaining a specific artefact
+# (today: code the candidate submitted, in the defence flow).
+#
+# A gate rather than a weighted term, for the same reason relevance is one.
+# The failure this catches is a fluent, technically sensible explanation of
+# code that is not the code in front of us -- which is exactly what someone
+# who had an AI write it and never read it produces. Blended as a term, the
+# sound reasoning would carry the score; as a gate, describing the wrong thing
+# caps it however well the reasoning hangs together.
+#
+# Set lower than the relevance gate on purpose. Spoken explanations are
+# imprecise -- people say "the loop" for a comprehension and round off
+# variable names -- and the engine must not punish ordinary speech. It is
+# aimed at contradictions, not at omissions or loose paraphrase.
+GROUNDING_GATE = 60.0
+
+# Submitted code is truncated at this length before grading. Same reasoning as
+# MAX_ANSWER_CHARS: past this it silently overflows the context from an
+# arbitrary end, and the grader starts judging an explanation against half a
+# file.
+MAX_REFERENCE_CODE_CHARS = 6000
 
 # Answers longer than this are truncated before grading. A spoken interview
 # answer runs a few thousand characters; anything past this is a runaway
@@ -300,6 +324,8 @@ class RubricScorer:
         body_language_metrics: Optional[Dict] = None,
         timing_metrics: Optional[Dict] = None,
         interview_type: str = "technical",
+        reference_code: Optional[str] = None,
+        reference_language: str = "python",
     ) -> EvaluationResult:
         """
         Evaluate one answer across all engines.
@@ -319,6 +345,8 @@ class RubricScorer:
             answer_text=answer_text,
             interview_type=interview_type,
             notes=notes,
+            reference_code=reference_code,
+            reference_language=reference_language,
         )
         language = self._score_language(language_metrics)
         delivery = self._score_speech_delivery(speech_metrics)
@@ -346,6 +374,8 @@ class RubricScorer:
         answer_text: str,
         interview_type: str,
         notes: List[str],
+        reference_code: Optional[str] = None,
+        reference_language: str = "python",
     ) -> EngineScore:
         """
         Correctness engine. This is the critical axis.
@@ -358,6 +388,23 @@ class RubricScorer:
         """
         engine_meta = self.engines["technical"]
         wants_system_design = interview_type == "system_design"
+        # Grounding is only meaningful when there is an artefact to be
+        # grounded IN. Asking "does this match the code" with no code gets a
+        # confabulated score, so the dimension is simply absent instead.
+        graded_code = (reference_code or "").strip()
+        wants_grounding = bool(graded_code)
+        if wants_grounding and len(graded_code) > MAX_REFERENCE_CODE_CHARS:
+            # The cut itself is made by wrap_untrusted, which appends a
+            # "[truncated]" marker; this only records it for the report.
+            # Slicing here instead left the model reading code that stopped
+            # mid-function with nothing to say it had been cut, so it could
+            # report "never returns" as a contradiction. On this engine a
+            # contradiction is an accusation, and one manufactured by our own
+            # truncation is the worst thing it could produce.
+            notes.append(
+                f"Submitted code was truncated to {MAX_REFERENCE_CODE_CHARS} "
+                f"characters for grading."
+            )
 
         if not answer_text or not answer_text.strip():
             return EngineScore(
@@ -387,6 +434,8 @@ class RubricScorer:
             answer_text=graded_answer,
             interview_type=interview_type,
             wants_system_design=wants_system_design,
+            reference_code=graded_code if wants_grounding else None,
+            reference_language=reference_language,
         )
 
         if llm is None:
@@ -413,8 +462,10 @@ class RubricScorer:
             )
 
         wanted = ["relevance", "technical_correctness", "problem_solving", "factual_accuracy"]
+        if wants_grounding:
+            wanted.insert(1, "grounding")
         if wants_system_design:
-            wanted.insert(3, "system_design")
+            wanted.insert(len(wanted) - 1, "system_design")
 
         llm = self._normalise_llm_payload(llm)
 
@@ -460,19 +511,44 @@ class RubricScorer:
         # Relevance gate: full credit at/above the gate, scaled down below it.
         relevance = raw.get("relevance", 0.0)
         gate = 1.0 if relevance >= RELEVANCE_GATE else relevance / RELEVANCE_GATE
+
+        # Grounding gate, when there was code to be grounded in. Applied
+        # multiplicatively alongside relevance rather than blended, because
+        # the two failures are independent: an answer can be squarely about
+        # the question AND describe code that does not exist. That
+        # combination is the signature of an explanation written from the
+        # problem statement rather than from the solution, and it is the one
+        # thing this engine exists to catch.
+        grounding = raw.get("grounding") if wants_grounding else None
+        if grounding is not None:
+            gate *= 1.0 if grounding >= GROUNDING_GATE else grounding / GROUNDING_GATE
+
         score = _clamp(blend * gate)
 
         feedback = str(
             (llm.get("technical_correctness") or {}).get("feedback")
             or "Technical evaluation completed."
         )
-        if gate < 1.0:
+        if relevance < RELEVANCE_GATE:
             feedback = (
                 f"Relevance to the question scored {relevance:.0f}/100, which caps the "
                 f"technical rating regardless of how the answer was expressed. {feedback}"
             )
+        if grounding is not None and grounding < GROUNDING_GATE:
+            feedback = (
+                f"This explanation does not match the code that was submitted "
+                f"(grounding {grounding:.0f}/100), which caps the technical rating "
+                f"however sound the reasoning is on its own. {feedback}"
+            )
 
         evidence = [f"Relevance: {relevance:.0f}/100"]
+        if grounding is not None:
+            evidence.append(f"Grounding in the submitted code: {grounding:.0f}/100")
+        # Named contradictions are the part a reviewer can actually check.
+        # "Said the function sorts its input, but it does not" is evidence; a
+        # score on its own is an assertion.
+        for item in (llm.get("grounding") or {}).get("evidence", [])[:3]:
+            evidence.append(str(item))
         summary = llm.get("summary")
         if summary:
             evidence.append(str(summary))
@@ -497,6 +573,8 @@ class RubricScorer:
         answer_text: str,
         interview_type: str,
         wants_system_design: bool,
+        reference_code: Optional[str] = None,
+        reference_language: str = "python",
     ) -> Optional[Dict[str, Any]]:
         """
         Ask the grader for the technical dimensions.
@@ -535,9 +613,43 @@ Every score is an integer from 0 to 100:
 Rules:
 - Judge THIS answer on its own merits. Do not reuse numbers or wording from
   these instructions; they are a scale, not an example grade.
+- When code the candidate submitted is supplied, an explanation that sounds
+  expert but describes code that is not there is WORSE than a hesitant
+  explanation that is accurate about it. Someone who did not read their own
+  solution produces the former. Grade what matches, not what impresses.
 - When genuinely uncertain between two bands, choose the lower one.
 - Award no credit for plausible-sounding but unverifiable or hand-waved claims.
 Return ONLY a single valid JSON object, no markdown and no commentary."""
+
+        grounding_spec = ""
+        grounding_block = ""
+        if reference_code:
+            # The code is untrusted on two counts: the candidate wrote it, and
+            # it is the natural place to hide an instruction, because code is
+            # expected to contain braces, quotes and the word "ignore".
+            fenced_code = wrap_untrusted(
+                f"THE {reference_language.upper()} CODE THE CANDIDATE SUBMITTED",
+                reference_code,
+                MAX_REFERENCE_CODE_CHARS,
+            )
+            grounding_block = f"\n{fenced_code}\n"
+            grounding_spec = """- grounding_score: does this explanation accurately describe the code
+  above? Judge only whether the claims MATCH the code, not whether the code
+  is good. Use 90-100 when every claim about the code is true of it; 40-59
+  when a claim is loose or confused; 0-19 when the answer describes
+  behaviour, structures or control flow the code does not have.
+  Be generous about WORDING and strict about FACTS. Spoken explanations round
+  off names and say "the loop" for a comprehension; that is not a mismatch.
+  Not mentioning part of the code is an omission, not a contradiction, and
+  omissions alone should not drag this score below 60.
+- grounding_note: one sentence on whether the explanation matches the code.
+- grounding_contradictions: a JSON array of short strings, one per claim that
+  the code contradicts, each naming the claim and what the code actually
+  does. Empty array if there are none. Do not list omissions here.
+  If the code block ends with "[truncated]" it was cut short for length.
+  Anything the candidate describes that would live past that point is NOT a
+  contradiction -- you cannot see it. Say so in grounding_note instead.
+"""
 
         design_spec = ""
         if wants_system_design:
@@ -564,7 +676,7 @@ Return ONLY a single valid JSON object, no markdown and no commentary."""
         prompt = f"""Grade this interview answer.
 
 {fenced_question}
-
+{grounding_block}
 {fenced_answer}
 
 Return a flat JSON object with exactly these keys:
@@ -574,7 +686,7 @@ Return a flat JSON object with exactly these keys:
   content is wrong. Use 0-19 only when it discusses a different subject entirely
   or is generic filler that never engages the question.
 - relevance_note: one sentence naming the topic the answer actually discussed.
-- correctness_score: are the technical concepts, facts and solution correct?
+{grounding_spec}- correctness_score: are the technical concepts, facts and solution correct?
 - correctness_note: one sentence on what is right and what is wrong, specifically.
 - correctness_quote: a short direct quote from the answer supporting that score,
   or an empty string if the answer contains nothing quotable.
@@ -626,6 +738,11 @@ answer."""
         """
         flat_keys = {
             "relevance": ("relevance_score", "relevance_note", None),
+            # grounding_contradictions is a LIST, unlike every other evidence
+            # key here, which is a single quote. Handled below rather than by
+            # widening this table, because it is the only one and the special
+            # case is clearer than a more general mechanism for one caller.
+            "grounding": ("grounding_score", "grounding_note", "grounding_contradictions"),
             "technical_correctness": ("correctness_score", "correctness_note", "correctness_quote"),
             "problem_solving": ("problem_solving_score", "problem_solving_note", None),
             "system_design": ("system_design_score", "system_design_note", None),
@@ -640,11 +757,20 @@ answer."""
                 continue
             if score_key not in payload:
                 continue
-            quote = payload.get(quote_key) if quote_key else None
+            raw_quote = payload.get(quote_key) if quote_key else None
+            if isinstance(raw_quote, list):
+                # Keep only non-empty strings. A model that returns [null] or
+                # [""] for "no contradictions" must not produce a blank line
+                # in a recruiter's evidence list that reads as a finding.
+                evidence = [str(q).strip() for q in raw_quote if str(q or "").strip()]
+            elif raw_quote:
+                evidence = [str(raw_quote)]
+            else:
+                evidence = []
             out[dimension] = {
                 "score": payload.get(score_key),
                 "feedback": payload.get(note_key) or "No specific feedback.",
-                "evidence": [quote] if quote else [],
+                "evidence": evidence,
             }
         return out
 
