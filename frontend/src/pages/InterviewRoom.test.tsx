@@ -63,6 +63,33 @@ vi.mock("../api/client", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Runtime config
+//
+// InterviewRoom reads this to decide whether code runs on the server or in
+// the browser. Without the mock the real getRuntimeConfig calls the stubbed
+// axios instance, gets undefined back and does `.then` on it -- which
+// surfaced as an unhandled rejection in whichever test file happened to be
+// running at the time, not this one.
+// ---------------------------------------------------------------------------
+let serverCodeExecution = false;
+vi.mock("../api/config", () => ({
+  getRuntimeConfig: () =>
+    Promise.resolve({
+      deployment_tier: "fast",
+      providers: { llm: "gemini", stt: "groq", exec: "browser" },
+      features: {
+        code_execution: serverCodeExecution,
+        browser_code_execution: true,
+        oa_questions: true,
+        websocket_streaming: true,
+        body_language: true,
+      },
+      notices: {},
+    }),
+  getDefenceQuestions: () => Promise.resolve({ questions: [], used_fallback: false }),
+}));
+
+// ---------------------------------------------------------------------------
 // Speech WebSocket
 // ---------------------------------------------------------------------------
 let wsConnected = true;
@@ -142,6 +169,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   locationState = CONFIG;
   wsConnected = true;
+  serverCodeExecution = false;
   vi.spyOn(window, "alert").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});

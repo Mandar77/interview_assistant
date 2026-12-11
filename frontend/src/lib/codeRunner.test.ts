@@ -259,15 +259,17 @@ describe("when the candidate's code is broken", () => {
 
   it("rejects when the worker itself fails to start", async () => {
     const promise = runInBrowser("print(1)", VISIBLE);
+    const rejects = expect(promise).rejects.toThrow(/failed to fetch/);
     FakeWorker.last!.emit("error", { message: "failed to fetch pyodide.js" });
-    await expect(promise).rejects.toThrow(/failed to fetch/);
+    await rejects;
   });
 
   it("destroys the worker after a startup failure", async () => {
     const promise = runInBrowser("print(1)", VISIBLE);
     const worker = FakeWorker.last!;
+    const rejects = expect(promise).rejects.toThrow();
     worker.emit("error", { message: "boom" });
-    await expect(promise).rejects.toThrow();
+    await rejects;
     expect(worker.terminated).toBe(true);
   });
 });
@@ -277,16 +279,23 @@ describe("a runaway loop", () => {
     vi.useFakeTimers();
     const promise = runInBrowser("while True: pass", VISIBLE);
     FakeWorker.last!.reply = null; // never answers
+    // The assertion is attached BEFORE the timers advance. A promise that
+    // rejects with no handler attached, even for one tick, is reported by
+    // Node as an unhandled rejection -- and vitest surfaces it inside
+    // whichever test file happens to be running when it lands, which made
+    // this look like an unrelated InterviewRoom failure on CI.
+    const rejects = expect(promise).rejects.toThrow(/did not finish within/i);
     await vi.advanceTimersByTimeAsync(61_000);
-    await expect(promise).rejects.toThrow(/did not finish within/i);
+    await rejects;
   });
 
   it("terminates the wedged worker rather than reusing it", async () => {
     vi.useFakeTimers();
     const promise = runInBrowser("while True: pass", VISIBLE);
     const worker = FakeWorker.last!;
+    const rejects = expect(promise).rejects.toThrow();
     await vi.advanceTimersByTimeAsync(61_000);
-    await expect(promise).rejects.toThrow();
+    await rejects;
     // Terminating is the only way to stop synchronous WebAssembly. Reusing a
     // worker still spinning in candidate code would wedge every later run.
     expect(worker.terminated).toBe(true);
