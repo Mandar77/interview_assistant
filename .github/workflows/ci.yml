@@ -148,6 +148,14 @@ jobs:
         working-directory: backend
         run: python tests/test_suspicion.py
 
+      # Defence questions are generated FROM candidate source code, which is
+      # hostile input in a prompt whose output a recruiter may act on -- and
+      # a better hiding place than free text, because code is expected to
+      # contain quotes, braces and the word "ignore".
+      - name: Defence question tests
+        working-directory: backend
+        run: python tests/test_defence.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

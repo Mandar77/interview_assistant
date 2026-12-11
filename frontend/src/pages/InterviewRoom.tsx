@@ -13,6 +13,7 @@ import AudioRecorder from "../components/AudioRecorder";
 import CameraPreview, { BodyLanguageMetrics } from "../components/CameraPreview";
 import CodeEditor from "../components/CodeEditor";
 import TestResults from "../components/TestResults";
+import CodeDefence from "../components/CodeDefence";
 import DiagramCanvas from "../components/DiagramCanvas";
 import ScreenCaptureManager from "../components/ScreenCaptureManager";
 import { Select } from "../ui";
@@ -859,6 +860,32 @@ export default function InterviewRoom() {
             ) : (
               <>
                 <TestResults results={testResults} loading={isRunningCode} />
+
+                {/* The differentiator. Writing the solution with an AI is
+                    allowed and explicitly not what is being measured; what
+                    is measured is whether the candidate can account for the
+                    code they submitted. The questions come from that code,
+                    so there is nothing to prepare, and the answers are
+                    spoken through the same transcriber and graded by the
+                    same five engines as every other answer. */}
+                <CodeDefence
+                  code={currentCode}
+                  language={selectedLanguage}
+                  problemStatement={currentQuestion?.question}
+                  connected={isConnected}
+                  onStartQuestion={(id, text) => {
+                    wsStartQuestion(id, text);
+                    setIsRecording(true);
+                  }}
+                  onEndQuestion={() => {
+                    wsEndQuestion();
+                    setIsRecording(false);
+                    // An OA answer counts as given once it has been
+                    // defended, which is what unlocks Next.
+                    answerStartedRef.current = true;
+                    setAnswerStarted(true);
+                  }}
+                />
 
                 {codeEvaluation && (
                   <div className="bg-[var(--surface)] rounded-[var(--radius-panel)] shadow-[var(--shadow-sm)] p-4">

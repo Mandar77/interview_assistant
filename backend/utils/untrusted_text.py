@@ -57,7 +57,21 @@ _NONCE_BYTES = 8
 
 # Bounded and anchored on a literal prefix, with a character class that excludes
 # the delimiter characters. Linear; see the note in wrap_untrusted.
-_GENERIC_FENCE = re.compile(r"<<<(?:END_)?UNTRUSTED_[0-9a-fA-F]{0,64}>>>")
+#
+# The nonce suffix is OPTIONAL. It was mandatory -- UNTRUSTED_[0-9a-f]{0,64} --
+# which meant a bare "<<<END_UNTRUSTED>>>" typed by an attacker did not match
+# and travelled into the prompt intact. Found by the defence-question tests,
+# where candidate source code is the natural place to hide one and a line of
+# fence-shaped text in a comment looks like nothing at all.
+#
+# Not exploitable on its own: the real fence carries a per-call nonce the
+# attacker cannot guess, so a marker without one closes nothing. But this
+# layer exists precisely to scrub fence-shaped text, and it was not doing it.
+#
+# Still linear. The optional group is bounded, the character class cannot
+# match "<" or ">", and there is nothing for the engine to backtrack across --
+# the property CodeQL checked when it flagged the regex this replaced.
+_GENERIC_FENCE = re.compile(r"<<<(?:END_)?UNTRUSTED(?:_[0-9a-fA-F]{0,64})?>>>")
 
 
 def _fence_token(nonce: str) -> str:

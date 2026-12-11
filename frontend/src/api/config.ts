@@ -83,3 +83,44 @@ export async function getRuntimeConfig(): Promise<RuntimeConfig> {
 export function resetRuntimeConfig(): void {
   cached = null;
 }
+
+// ---------------------------------------------------------------------------
+// Defence questions
+// ---------------------------------------------------------------------------
+
+/** What a candidate is being probed on. Shown as a chip beside the question. */
+export type DefenceFocus =
+  | "design_choice"
+  | "edge_case"
+  | "complexity"
+  | "failure_mode"
+  | "alternative";
+
+export interface DefenceQuestion {
+  question: string;
+  focus: DefenceFocus | string;
+  /** What a good answer demonstrates. For the reviewer, not the candidate. */
+  looking_for: string;
+  /** True when generation failed and these are grounded-but-generic. */
+  is_fallback: boolean;
+}
+
+/**
+ * Ask the backend for questions about code the candidate just wrote.
+ *
+ * Never throws: by the time this runs there is someone sitting in front of a
+ * microphone, and an exception is a worse outcome than generic questions.
+ * The backend falls back the same way for the same reason.
+ */
+export async function getDefenceQuestions(body: {
+  code: string;
+  language?: string;
+  problem_statement?: string;
+  num_questions?: number;
+}): Promise<{ questions: DefenceQuestion[]; used_fallback: boolean }> {
+  const res = await api.post<{ questions: DefenceQuestion[]; used_fallback: boolean }>(
+    "/questions/defend",
+    body,
+  );
+  return res.data;
+}

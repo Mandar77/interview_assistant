@@ -23,6 +23,7 @@ from models.schemas import (
     InterviewType,
     DifficultyLevel
 )
+from services.question_service.defence import generate_defence_questions
 from services.question_service.skill_parser import parse_job_description, skill_parser
 from services.question_service.generator import (
     WEAK_AREA_THRESHOLD,
@@ -227,6 +228,59 @@ async def parse_skills(input_data: JobDescriptionInput):
     except Exception as e:
         logger.error(f"Skill parsing failed: {e}")
         raise internal_error(e, "Skill parsing failed")
+
+
+class DefenceRequest(BaseModel):
+    """Ask for questions about code the candidate has just submitted."""
+
+    code: str = Field(..., min_length=1, max_length=50_000)
+    language: str = Field("python", max_length=32)
+    problem_statement: Optional[str] = Field(None, max_length=10_000)
+    num_questions: int = Field(3, ge=1, le=5)
+
+
+class DefenceQuestion(BaseModel):
+    question: str
+    focus: str
+    looking_for: str
+    is_fallback: bool = False
+
+
+class DefenceResponse(BaseModel):
+    questions: List[DefenceQuestion]
+    used_fallback: bool
+
+
+@router.post("/defend", response_model=DefenceResponse)
+def generate_defence_questions_endpoint(request: DefenceRequest):
+    """Questions that probe whether the candidate understands their own code.
+
+    The point of the exercise is that writing the solution with an AI is
+    allowed -- what is being measured is whether they can account for what
+    they shipped. That only works if the questions come from the submission
+    itself, so they cannot be prepared for.
+
+    The code is attacker-controlled and goes into a prompt, so it is fenced
+    with a per-call nonce and every generated question is validated before it
+    is returned. See services/question_service/defence.py.
+    """
+    try:
+        with LLM_GATE:
+            questions = generate_defence_questions(
+                request.code,
+                language=request.language,
+                problem_statement=request.problem_statement,
+                count=request.num_questions,
+            )
+        return DefenceResponse(
+            questions=[DefenceQuestion(**q) for q in questions],
+            used_fallback=any(q.get("is_fallback") for q in questions),
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Defence question generation failed: {e}")
+        raise internal_error(e, "Defence question generation failed")
 
 
 @router.post("/generate", response_model=QuestionGenerationResponse)
