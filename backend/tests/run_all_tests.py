@@ -63,6 +63,7 @@ class MasterTestRunner:
             TestSuite("Expiry sweep", "test_expiry_sweep.py", 120),
             TestSuite("Starter templates", "test_starter_templates.py", 120),
             TestSuite("Candidate attribution", "test_candidate_attribution.py", 120),
+            TestSuite("Submission similarity", "test_similarity.py", 180),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI

@@ -535,3 +535,198 @@ describe("the verdict column", () => {
     expect(cellUnder("Verdict")).toHaveTextContent("pending review");
   });
 });
+
+describe("the matches column", () => {
+  function match(over: Record<string, unknown> = {}) {
+    return {
+      attempt_id: "at1",
+      other_attempt_id: "at9",
+      question_id: "q1",
+      similarity: 0.94,
+      shared_hashes: 20,
+      assistant_explains: false,
+      structural: true,
+      notable: true,
+      ...over,
+    };
+  }
+
+  it("shows the share when a submission matches another", async () => {
+    candidates.mockResolvedValue([row({ compared: true, similarity: match() })]);
+    renderPage();
+    await screen.findByText("dana");
+
+    expect(within(cellUnder("Matches")).getByText(/94%/)).toBeInTheDocument();
+  });
+
+  it("distinguishes 'nothing matched' from 'nobody was compared'", async () => {
+    // The whole point of the column. A dash where a comparison never ran
+    // reads as a clean result, and nobody earned it.
+    candidates.mockResolvedValue([row({ compared: true, similarity: null })]);
+    const { unmount } = renderPage();
+    await screen.findByText("dana");
+    expect(within(cellUnder("Matches")).getByText("No match")).toBeInTheDocument();
+    unmount();
+
+    candidates.mockResolvedValue([row({ compared: false, similarity: null })]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(within(cellUnder("Matches")).queryByText("No match")).not.toBeInTheDocument();
+    expect(within(cellUnder("Matches")).getByText("—")).toBeInTheDocument();
+  });
+
+  it("marks a match the assistant explains", async () => {
+    // Two candidates who both asked an agent get the same code back
+    // without having met. Rendering that the same as collusion would
+    // punish them for using a tool the assessment permitted.
+    candidates.mockResolvedValue([
+      row({
+        compared: true,
+        similarity: match({ assistant_explains: true, notable: false, similarity: 1 }),
+      }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+
+    expect(within(cellUnder("Matches")).getByText(/\(assistant\)/)).toBeInTheDocument();
+  });
+});
+
+describe("the matches section of the drawer", () => {
+  function similarity(over: Record<string, unknown> = {}) {
+    return {
+      compared: true,
+      cohort_size: 12,
+      truncated: false,
+      baseline_applied: true,
+      matches: [
+        {
+          attempt_id: "at1",
+          other_attempt_id: "at9",
+          question_id: "q1",
+          similarity: 0.94,
+          shared_hashes: 20,
+          assistant_explains: false,
+          structural: true,
+          notable: true,
+        },
+      ],
+      ...over,
+    };
+  }
+
+  it("names the other attempt, because a share with nobody named cannot be checked", async () => {
+    candidateDetail.mockResolvedValue(detail({ similarity: similarity() }));
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+
+    expect(await screen.findByText("at9")).toBeInTheDocument();
+    expect(screen.getByText(/94%/)).toBeInTheDocument();
+  });
+
+  it("says when it compared and found nothing", async () => {
+    candidateDetail.mockResolvedValue(detail({ similarity: similarity({ matches: [] }) }));
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+
+    expect(
+      await screen.findByText(/Compared against the rest of this assessment/),
+    ).toBeInTheDocument();
+  });
+
+  it("renders nothing when no comparison ran", async () => {
+    candidateDetail.mockResolvedValue(
+      detail({ similarity: { compared: false, matches: [], cohort_size: 0 } }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+    await screen.findByText("SDE Intern");
+
+    expect(screen.queryByText(/Matches other submissions/)).not.toBeInTheDocument();
+  });
+
+  it("explains an assistant-driven match instead of implying collusion", async () => {
+    candidateDetail.mockResolvedValue(
+      detail({
+        similarity: similarity({
+          matches: [
+            {
+              attempt_id: "at1",
+              other_attempt_id: "at9",
+              question_id: "q1",
+              similarity: 1,
+              shared_hashes: 30,
+              assistant_explains: true,
+              structural: true,
+              notable: false,
+            },
+          ],
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+
+    expect(
+      await screen.findByText(/An agent gives the same answer to the same question/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/not counted towards integrity/)).toBeInTheDocument();
+  });
+
+  it("warns that a small cohort could not have found a partial copy", async () => {
+    // Without this, "nothing matched" on a three-person assessment reads
+    // as a clean result when only near-identity could have been found.
+    candidateDetail.mockResolvedValue(
+      detail({ similarity: similarity({ matches: [], baseline_applied: false }) }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+
+    expect(
+      await screen.findByText(/a partial copy would not show here/),
+    ).toBeInTheDocument();
+  });
+
+  it("flags a match found without a parser as weaker", async () => {
+    candidateDetail.mockResolvedValue(
+      detail({
+        similarity: similarity({
+          matches: [
+            {
+              attempt_id: "at1",
+              other_attempt_id: "at9",
+              question_id: "q1",
+              similarity: 0.97,
+              shared_hashes: 25,
+              assistant_explains: false,
+              structural: false,
+              notable: true,
+            },
+          ],
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+
+    expect(await screen.findByText(/compares tokens rather than structure/)).toBeInTheDocument();
+  });
+
+  it("carries the caveats, so the number never stands alone", async () => {
+    candidateDetail.mockResolvedValue(detail({ similarity: similarity() }));
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+
+    expect(
+      await screen.findByText(/cannot say which of the two wrote it first/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/renaming variables does not lower it/)).toBeInTheDocument();
+  });
+});

@@ -209,6 +209,13 @@ jobs:
         working-directory: backend
         run: python tests/test_candidate_attribution.py
 
+      # Cross-submission similarity: winnowing fingerprints, the thresholds
+      # set from the measurements in the suite, and the rule that a cohort
+      # too small to learn a baseline from reports only near-identity.
+      - name: Submission similarity tests
+        working-directory: backend
+        run: python tests/test_similarity.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

@@ -243,6 +243,117 @@ def test_serialises_for_the_wire():
     check("each carries its caveat", "caveat" in payload["contributions"][0])
 
 
+
+def _match(share=0.95, explains=False, other="att-other"):
+    return {
+        "attempt_id": "att-mine",
+        "other_attempt_id": other,
+        "question_id": "q1",
+        "similarity": share,
+        "shared_hashes": 20,
+        "assistant_explains": explains,
+        "structural": True,
+        "notable": share >= 0.8 and not explains,
+    }
+
+
+def test_a_submission_match_raises_the_score():
+    print("\nMatching another candidate")
+    clean = score_integrity({}, {"require_camera": True})
+    matched = score_integrity({}, {"require_camera": True}, similarity=_match())
+
+    check("a clean attempt stays clean", clean.score == 0.0, str(clean.score))
+    check("a near-identical match scores", matched.score > 0, str(matched.score))
+    check("enough to flag it for review", matched.flagged is True, matched.level)
+    # A match is a reason to open two files, not a conclusion. One alone
+    # must not reach the top band on its own.
+    check("but not enough to reach high on its own",
+          matched.level == "medium", matched.level)
+
+    kinds = [c.type for c in matched.contributions]
+    check("it appears as its own contribution",
+          "submission_match" in kinds, str(kinds))
+    hit = next(c for c in matched.contributions if c.type == "submission_match")
+    check("naming the other attempt", "att-other" in hit.description, hit.description)
+    check("and carrying its caveat", "side by side" in hit.caveat, hit.caveat)
+
+
+def test_the_assistant_explains_a_match_away():
+    print("\nSame model, same answer")
+    # Two candidates who both asked an agent get the same code back without
+    # having met. On an assessment that permits the assistant that is the
+    # expected outcome, and scoring it would punish them for using a tool
+    # they were told they could use.
+    explained = score_integrity(
+        {}, {"require_camera": True}, similarity=_match(share=1.0, explains=True)
+    )
+    check("an explained match contributes nothing",
+          explained.score == 0.0, str(explained.score))
+    check("and is not listed as a contribution",
+          all(c.type != "submission_match" for c in explained.contributions),
+          str([c.type for c in explained.contributions]))
+
+
+def test_looking_alike_is_not_matching():
+    print("\nTwo people writing the idiomatic answer")
+    for share in (0.0, 0.4, 0.65, 0.79):
+        result = score_integrity({}, {"require_camera": True}, similarity=_match(share=share))
+        check(f"{share} contributes nothing", result.score == 0.0, str(result.score))
+
+    # And the ramp, so the score tracks the evidence rather than stepping.
+    low = score_integrity({}, {"require_camera": True}, similarity=_match(share=0.82))
+    high = score_integrity({}, {"require_camera": True}, similarity=_match(share=1.0))
+    check("a stronger match scores higher than a weaker one",
+          high.score > low.score, f"{low.score} vs {high.score}")
+    check("and the weak one is above zero",
+          low.score > 0, str(low.score))
+
+
+def test_a_match_counts_even_with_no_proctoring():
+    print("\nNobody was watching, but the files still match")
+    # Comparing two submissions needs no camera and no permission. An
+    # assessment with every guardrail off can still produce this, and
+    # "not assessed" printed beside a confirmed match would be the most
+    # misleading output this module could manage.
+    nothing_on = score_integrity({}, {}, similarity=_match())
+    check("the attempt is reported as assessed", nothing_on.assessed is True)
+    check("and the match is scored", nothing_on.score > 0, str(nothing_on.score))
+
+    # Without a match, no permissions still means not assessed.
+    still_blind = score_integrity({}, {})
+    check("an unwatched attempt with no match is still not assessed",
+          still_blind.assessed is False)
+
+
+def test_a_match_adds_to_the_event_signals():
+    print("\nMatch plus events")
+    events = {"tab_switch": 8, "paste_blocked": 3}
+    without = score_integrity(events, {"block_copy_paste": True})
+    with_match = score_integrity(
+        events, {"block_copy_paste": True}, similarity=_match()
+    )
+    check("the match is added, not substituted",
+          with_match.score > without.score, f"{without.score} -> {with_match.score}")
+    check("the event contributions survive",
+          {"tab_switch", "paste_blocked"} <= {c.type for c in with_match.contributions},
+          str([c.type for c in with_match.contributions]))
+    # Heaviest first: a reviewer with ten seconds sees the match.
+    check("and the match sorts to the top",
+          with_match.contributions[0].type == "submission_match",
+          str([c.type for c in with_match.contributions]))
+
+
+def test_a_malformed_match_is_ignored_not_crashed():
+    print("\nA match object from somewhere unexpected")
+    for bad in (None, {}, {"similarity": None}, {"similarity": "lots"}, {"other_attempt_id": "x"}):
+        try:
+            result = score_integrity({}, {"require_camera": True}, similarity=bad)
+            ok = result.score == 0.0
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            result = exc
+        check(f"{bad} is ignored", ok, str(result))
+
 def main():
     print("=" * 70)
     print("WEIGHTED INTEGRITY SCORING")
@@ -258,6 +369,13 @@ def main():
     test_unknown_signals_are_surfaced_not_swallowed()
     test_bad_data_does_not_raise()
     test_serialises_for_the_wire()
+
+    test_a_submission_match_raises_the_score()
+    test_the_assistant_explains_a_match_away()
+    test_looking_alike_is_not_matching()
+    test_a_match_counts_even_with_no_proctoring()
+    test_a_match_adds_to_the_event_signals()
+    test_a_malformed_match_is_ignored_not_crashed()
 
     print("\n" + "=" * 70)
     print(f"RESULTS: {_passed} passed, {_failed} failed")

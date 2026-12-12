@@ -197,6 +197,29 @@ export interface AiUsage {
   }[];
 }
 
+/**
+ * One submission matching another.
+ *
+ * `assistant_explains` is the field that decides how this reads. Two
+ * candidates who both asked an agent get the same code back without having
+ * met, so on an AI-permitted assessment a high score is the expected
+ * outcome and not a finding.
+ */
+export interface SubmissionMatch {
+  attempt_id: string;
+  other_attempt_id: string;
+  question_id: string | null;
+  /** 0-1 share of the smaller fingerprint present in both. */
+  similarity: number;
+  shared_hashes: number;
+  /** Both candidates had the assistant. The model explains the overlap. */
+  assistant_explains: boolean;
+  /** False when either side had to be tokenised without a parser. */
+  structural: boolean;
+  /** Above the threshold AND not explained by the assistant. */
+  notable: boolean;
+}
+
 export interface CandidatePanelRow {
   attempt_id: string;
   assessment_id: string;
@@ -209,6 +232,12 @@ export interface CandidatePanelRow {
   integrity?: IntegrityAssessment;
   /** Assistant use. Absent on older responses. */
   ai_usage?: AiUsage;
+  /** Strongest match against another submission, or null for none.
+   *  Null with `compared: false` means nobody was compared -- which is a
+   *  different answer from "compared and found nothing". */
+  similarity?: SubmissionMatch | null;
+  /** Whether a comparison ran at all. Only when filtered to one assessment. */
+  compared?: boolean;
   /** True when the window closed before the candidate submitted. */
   expired?: boolean;
   submitted_at: string | null;
