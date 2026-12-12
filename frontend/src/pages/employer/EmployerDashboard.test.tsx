@@ -24,12 +24,30 @@ vi.mock("react-router-dom", async () => {
 
 const list = vi.fn();
 const create = vi.fn();
+const templates = vi.fn();
+const fromTemplate = vi.fn();
 vi.mock("../../api/platform", () => ({
   assessmentApi: {
     list: (...a: unknown[]) => list(...a),
     create: (...a: unknown[]) => create(...a),
+    templates: (...a: unknown[]) => templates(...a),
+    fromTemplate: (...a: unknown[]) => fromTemplate(...a),
   },
 }));
+
+function template(over: Record<string, unknown> = {}) {
+  return {
+    id: "starter:ai-assisted-coding",
+    org_id: "o1",
+    name: "AI-assisted coding screen",
+    description: "The candidate may use the in-IDE assistant, including agent mode.",
+    sections: [{ id: "s1", title: "Coding", questions: [{ id: "q1" }] }],
+    permissions: { allow_ai_assistant: true },
+    built_in: true,
+    created_at: "1970-01-01T00:00:00Z",
+    ...over,
+  };
+}
 
 vi.mock("../../auth/AuthContext", () => ({
   useAuth: () => ({ user: { id: "e1", username: "recruiter", role: "employer_admin" }, logout: vi.fn() }),
@@ -65,6 +83,76 @@ beforeEach(() => {
   vi.clearAllMocks();
   list.mockResolvedValue([]);
   create.mockResolvedValue({ id: "new-1", title: "SDE Intern" });
+  templates.mockResolvedValue([]);
+  fromTemplate.mockResolvedValue({ id: "from-tmpl-1" });
+});
+
+describe("starting from a template", () => {
+  // The template API existed and was rendered nowhere, so even an org's own
+  // saved presets were unreachable -- and the AI-assisted format, which is
+  // the thing this product does that others do not, was discoverable only
+  // by an author who already knew to assemble it by hand.
+  it("shows the built-in starters", async () => {
+    templates.mockResolvedValue([template(), template({
+      id: "starter:classic-coding", name: "Classic coding screen",
+      permissions: { allow_ai_assistant: false },
+    })]);
+    renderPage();
+
+    expect(await screen.findByText("AI-assisted coding screen")).toBeInTheDocument();
+    expect(screen.getByText("Classic coding screen")).toBeInTheDocument();
+  });
+
+  it("marks the one that allows an assistant", async () => {
+    templates.mockResolvedValue([template(), template({
+      id: "starter:classic-coding", name: "Classic coding screen",
+      permissions: { allow_ai_assistant: false },
+    })]);
+    renderPage();
+
+    const card = await screen.findByRole("button", { name: /AI-assisted coding screen/ });
+    expect(within(card).getByText("AI allowed")).toBeInTheDocument();
+    const classic = screen.getByRole("button", { name: /Classic coding screen/ });
+    expect(within(classic).queryByText("AI allowed")).not.toBeInTheDocument();
+  });
+
+  it("says which are built in and which the org saved", async () => {
+    templates.mockResolvedValue([
+      template(),
+      template({ id: "uuid-1", name: "Our standard screen", built_in: false }),
+    ]);
+    renderPage();
+
+    const builtIn = await screen.findByRole("button", { name: /AI-assisted coding screen/ });
+    expect(within(builtIn).getByText(/built in/)).toBeInTheDocument();
+    const own = screen.getByRole("button", { name: /Our standard screen/ });
+    expect(within(own).getByText(/yours/)).toBeInTheDocument();
+  });
+
+  it("creates from the template and opens it", async () => {
+    const user = userEvent.setup();
+    templates.mockResolvedValue([template()]);
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: /AI-assisted coding screen/ }));
+    await waitFor(() => expect(fromTemplate).toHaveBeenCalledWith("starter:ai-assisted-coding"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/employer/assessments/from-tmpl-1"));
+  });
+
+  it("shows no section at all when there are no templates", async () => {
+    templates.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText("No assessments yet");
+    expect(screen.queryByText(/Start from a template/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the page working when the template fetch fails", async () => {
+    // A failed fetch costs the shortcut, not the page.
+    templates.mockRejectedValue(new Error("offline"));
+    renderPage();
+    expect(await screen.findByText("No assessments yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Create$/ })).toBeInTheDocument();
+  });
 });
 
 describe("the assessment list", () => {

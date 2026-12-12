@@ -61,6 +61,7 @@ class MasterTestRunner:
             TestSuite("Assistant modes and attribution", "test_assistant.py", 180),
             TestSuite("Recruiter routes", "test_recruiter_routes.py", 120),
             TestSuite("Expiry sweep", "test_expiry_sweep.py", 120),
+            TestSuite("Starter templates", "test_starter_templates.py", 120),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI

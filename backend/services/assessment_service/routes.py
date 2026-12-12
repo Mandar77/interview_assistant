@@ -29,6 +29,11 @@ from models.platform_schemas import (
     ScoringMode,
 )
 from models.schemas import DifficultyLevel, InterviewType, QuestionRequest
+from services.assessment_service.starters import (
+    get_starter,
+    is_starter,
+    starters_for,
+)
 from services.auth_service.dependencies import get_employer_user
 
 logger = logging.getLogger(__name__)
@@ -313,9 +318,18 @@ async def save_as_template(
 
 @router.get("/templates/list", response_model=List[AssessmentTemplate])
 async def list_templates(user: PublicUser = Depends(get_employer_user)):
+    """The built-in starters, then this org's own saved templates.
+
+    Built-ins come first and always exist. Without them a new organisation
+    saw an empty list, which meant the AI-assisted format -- the thing this
+    product does that others do not -- was reachable only by an author who
+    already knew to enable allow_ai_assistant, add a coding question, and
+    understand what pairing it with the defence grader buys them.
+    """
     repo = get_repository()
     docs = await repo.find(TEMPLATES, where={"org_id": user.org_id}, order_by="created_at")
-    return [AssessmentTemplate(**d) for d in docs]
+    saved = [AssessmentTemplate(**d) for d in docs]
+    return [AssessmentTemplate(**t) for t in starters_for(user.org_id)] + saved
 
 
 @router.post("/from-template/{template_id}", response_model=Assessment)
@@ -323,8 +337,13 @@ async def create_from_template(
     template_id: str, user: PublicUser = Depends(get_employer_user)
 ):
     repo = get_repository()
-    tmpl = await repo.get(TEMPLATES, template_id)
-    if not tmpl or tmpl.get("org_id") != user.org_id:
+    # A built-in resolves from code; anything else from this org's rows.
+    # Checked first so a starter id can never be confused with a stored one
+    # -- the `starter:` prefix cannot collide with a UUID.
+    tmpl = get_starter(template_id) if is_starter(template_id) else await repo.get(
+        TEMPLATES, template_id
+    )
+    if not tmpl or (not is_starter(template_id) and tmpl.get("org_id") != user.org_id):
         raise HTTPException(status_code=404, detail="Template not found")
     assessment = Assessment(
         org_id=user.org_id,

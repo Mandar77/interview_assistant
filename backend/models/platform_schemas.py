@@ -224,6 +224,11 @@ class AssessmentTemplate(BaseModel):
     sections: List[AssessmentSection] = Field(default_factory=list)
     permissions: AssessmentPermissions = Field(default_factory=AssessmentPermissions)
     created_at: str = Field(default_factory=_now)
+    # True for the built-in starters defined in
+    # services/assessment_service/starters.py. They live in code rather than
+    # in each org's rows, so they cannot be edited or deleted -- which is
+    # the one thing a client needs to know about them.
+    built_in: bool = False
 
 
 # =============================================================================

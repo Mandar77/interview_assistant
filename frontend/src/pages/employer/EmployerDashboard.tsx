@@ -6,7 +6,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, FileText, Plus } from "lucide-react";
-import { assessmentApi, type Assessment } from "../../api/platform";
+import {
+  assessmentApi,
+  type Assessment,
+  type AssessmentTemplate,
+} from "../../api/platform";
 import AppShell from "../../ui/AppShell";
 import { Badge, Button, EmptyState, Input, SectionTitle, Skeleton } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
@@ -19,12 +23,43 @@ export default function EmployerDashboard() {
   const [loading, setLoading] = useState(true);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
+  const [templates, setTemplates] = useState<AssessmentTemplate[]>([]);
+  const [fromTemplate, setFromTemplate] = useState<string | null>(null);
 
   const load = () => {
     setLoading(true);
     assessmentApi.list().then(setAssessments).finally(() => setLoading(false));
   };
   useEffect(load, []);
+
+  // Templates were reachable through the API and rendered nowhere, so even
+  // an org's own saved presets were invisible. The built-in starters are
+  // the only way anyone discovers the AI-assisted format at all.
+  useEffect(() => {
+    let cancelled = false;
+    assessmentApi
+      .templates()
+      .then((t) => {
+        if (!cancelled) setTemplates(t);
+      })
+      .catch(() => {
+        // A failed fetch costs the shortcut, not the page. Creating an
+        // assessment by name still works.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const createFromTemplate = async (templateId: string) => {
+    setFromTemplate(templateId);
+    try {
+      const a = await assessmentApi.fromTemplate(templateId);
+      navigate(`/employer/assessments/${a.id}`);
+    } finally {
+      setFromTemplate(null);
+    }
+  };
 
   const create = async () => {
     if (!newTitle.trim()) return;
@@ -53,6 +88,45 @@ export default function EmployerDashboard() {
           Create
         </Button>
       </div>
+
+      {/* Start from a template.
+          Above the list because this is what someone who has just arrived
+          is trying to do, and because the AI-assisted starter is the thing
+          most worth finding. */}
+      {templates.length > 0 && (
+        <div className="mb-8">
+          <SectionTitle>Start from a template</SectionTitle>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {templates.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => void createFromTemplate(t.id)}
+                disabled={fromTemplate !== null}
+                className="group rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] px-5 py-4 text-left shadow-[var(--shadow-sm)] transition-[background-color,border-color,color,box-shadow,transform] hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-md)] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <div className="flex items-center gap-2.5">
+                  <h3 className="text-base font-semibold text-[var(--text)]">{t.name}</h3>
+                  {t.permissions?.allow_ai_assistant && (
+                    <Badge tone="accent">AI allowed</Badge>
+                  )}
+                </div>
+                {t.description && (
+                  <p className="mt-1 text-sm leading-relaxed text-[var(--text-muted)]">
+                    {t.description}
+                  </p>
+                )}
+                <p className="mt-2 text-xs text-[var(--text-muted)]">
+                  {fromTemplate === t.id
+                    ? "Creating…"
+                    : `${t.sections?.length ?? 0} section${
+                        (t.sections?.length ?? 0) === 1 ? "" : "s"
+                      } · ${t.built_in ? "built in" : "yours"}`}
+                </p>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <SectionTitle hint={!loading ? `${assessments.length} total` : undefined}>
         Assessments
