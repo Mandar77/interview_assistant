@@ -21,6 +21,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import RecruiterPanel from "./RecruiterPanel";
 import { ThemeProvider } from "../../theme/ThemeProvider";
 
+const listAssessments = vi.fn();
 const navigate = vi.fn();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
@@ -35,6 +36,9 @@ vi.mock("../../api/platform", () => ({
     candidates: (...a: unknown[]) => candidates(...a),
     candidateDetail: (...a: unknown[]) => candidateDetail(...a),
     decision: (...a: unknown[]) => decision(...a),
+  },
+  assessmentApi: {
+    list: (...a: unknown[]) => listAssessments(...a),
   },
 }));
 
@@ -119,6 +123,12 @@ async function openDrawer(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Two assessments by default, so the panel does not auto-scope to one
+  // and the tests that are not about the filter see every row.
+  listAssessments.mockResolvedValue([
+    { id: "as1", title: "SDE Intern" },
+    { id: "as2", title: "Backend Screen" },
+  ]);
   candidates.mockResolvedValue([row()]);
   candidateDetail.mockResolvedValue(detail());
   decision.mockResolvedValue({ status: "ok" });
@@ -201,7 +211,7 @@ describe("the decision drawer", () => {
     await openDrawer(user);
 
     expect(candidateDetail).toHaveBeenCalledWith("at1");
-    expect(screen.getByText("SDE Intern")).toBeInTheDocument();
+    expect(screen.getByTestId("drawer-assessment")).toHaveTextContent("SDE Intern");
     expect(screen.getByText("8/10")).toBeInTheDocument();
   });
 
@@ -643,7 +653,7 @@ describe("the matches section of the drawer", () => {
     const user = userEvent.setup();
     renderPage();
     await openDrawer(user);
-    await screen.findByText("SDE Intern");
+    await screen.findByTestId("drawer-assessment");
 
     expect(screen.queryByText(/Matches other submissions/)).not.toBeInTheDocument();
   });
@@ -851,5 +861,202 @@ describe("the defence in the drawer", () => {
     await openDrawer(user);
 
     expect(screen.queryByText(/Explaining their own code/)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Scoping to one assessment, and sorting.
+ *
+ * The Matches column shipped working, tested, and unreachable: similarity is
+ * computed per assessment, the panel called `candidates()` with no argument
+ * ever, and there was no selector. Every candidate rendered a dash, with a
+ * tooltip telling the reviewer to pick an assessment and nothing to pick it
+ * with.
+ *
+ * Sorting has its own trap, the same one the cells were built to avoid: a
+ * key that treats "nobody looked" as zero puts every unmonitored candidate
+ * at the clean end of a list a recruiter is reading as a ranking.
+ */
+describe("scoping to one assessment", () => {
+  it("asks for the whole org by default", async () => {
+    candidates.mockResolvedValue([
+      row({ assessment_id: "as1" }),
+      row({ attempt_id: "at2", candidate_username: "sam", assessment_id: "as2" }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+
+    expect(candidates).toHaveBeenCalledWith(undefined);
+    expect(screen.getByText(/Pick one to compare submissions/)).toBeInTheDocument();
+  });
+
+  it("refetches scoped to the assessment that was chosen", async () => {
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([
+      row({ assessment_id: "as1" }),
+      row({ attempt_id: "at2", candidate_username: "sam", assessment_id: "as2" }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+
+    await user.selectOptions(screen.getByLabelText("Assessment"), "as2");
+
+    // The whole point: the backend only compares submissions within one
+    // assessment, so this parameter is what switches the column on.
+    await waitFor(() => expect(candidates).toHaveBeenLastCalledWith("as2"));
+    expect(screen.queryByText(/Pick one to compare submissions/)).not.toBeInTheDocument();
+  });
+
+  it("scopes itself when every row is the same assessment", async () => {
+    // "All" and that assessment are the same view, so leaving the Matches
+    // column switched off withholds a feature for no reason.
+    candidates.mockResolvedValue([
+      row({ assessment_id: "as1" }),
+      row({ attempt_id: "at2", candidate_username: "sam", assessment_id: "as1" }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+
+    await waitFor(() => expect(candidates).toHaveBeenLastCalledWith("as1"));
+  });
+
+  it("does not override a choice of All", async () => {
+    // The sequence that matters, and the only one where the auto-scope and
+    // the recruiter actually disagree: two assessments on screen (so nothing
+    // is scoped automatically), they pick one, then they widen back to All —
+    // at which point the rows on screen are all one assessment again, and an
+    // unguarded auto-scope would immediately snap their choice back.
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([
+      row({ assessment_id: "as1" }),
+      row({ attempt_id: "at2", candidate_username: "sam", assessment_id: "as2" }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(candidates).toHaveBeenLastCalledWith(undefined);
+
+    candidates.mockResolvedValue([row({ attempt_id: "at2", candidate_username: "sam", assessment_id: "as2" })]);
+    await user.selectOptions(screen.getByLabelText("Assessment"), "as2");
+    await waitFor(() => expect(candidates).toHaveBeenLastCalledWith("as2"));
+
+    await user.selectOptions(screen.getByLabelText("Assessment"), "");
+    await waitFor(() => expect(candidates).toHaveBeenLastCalledWith(undefined));
+
+    await new Promise((r) => setTimeout(r, 50));
+    expect(candidates).toHaveBeenLastCalledWith(undefined);
+    expect((screen.getByLabelText("Assessment") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("says an empty assessment is empty rather than that nobody has finished", async () => {
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([
+      row({ assessment_id: "as1" }),
+      row({ attempt_id: "at2", candidate_username: "sam", assessment_id: "as2" }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+
+    candidates.mockResolvedValue([]);
+    await user.selectOptions(screen.getByLabelText("Assessment"), "as2");
+
+    expect(await screen.findByText(/No submissions for this assessment/)).toBeInTheDocument();
+    // The description is the half that carries the way out. A title alone
+    // still leaves a recruiter staring at a filter they did not know was on.
+    expect(
+      screen.getByText(/Choose another assessment, or All, above/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("sorting the queue", () => {
+  const names = () =>
+    screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent);
+
+  it("puts the newest submission at the top", async () => {
+    candidates.mockResolvedValue([
+      row({ attempt_id: "a", candidate_username: "old", submitted_at: "2026-01-01T00:00:00Z" }),
+      row({ attempt_id: "b", candidate_username: "new", submitted_at: "2026-06-01T00:00:00Z" }),
+    ]);
+    renderPage();
+    await screen.findByText("old");
+
+    expect(names()).toEqual(["new", "old"]);
+  });
+
+  it("reverses when the same column is clicked again", async () => {
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([
+      row({ attempt_id: "a", candidate_username: "low", overall_score: 30 }),
+      row({ attempt_id: "b", candidate_username: "high", overall_score: 90 }),
+    ]);
+    renderPage();
+    await screen.findByText("low");
+
+    await user.click(screen.getByRole("button", { name: /score/i }));
+    expect(names()).toEqual(["high", "low"]);
+
+    await user.click(screen.getByRole("button", { name: /score/i }));
+    expect(names()).toEqual(["low", "high"]);
+  });
+
+  it("keeps unmeasured candidates off the scale, in both directions", async () => {
+    // The trap. Sorting ascending by AI use with null coerced to zero would
+    // float every candidate nobody measured to the top of a list a recruiter
+    // reads as "wrote it themselves".
+    const user = userEvent.setup();
+    const usage = (over: Record<string, unknown>) => ({
+      available: true, used: true, total_turns: 2, overall_agent_share: 0.5,
+      notable: false, by_mode: {}, redactions: 0, per_question: [], ...over,
+    });
+    candidates.mockResolvedValue([
+      row({ attempt_id: "a", candidate_username: "unmeasured", ai_usage: usage({ available: false, used: false, overall_agent_share: null }) }),
+      row({ attempt_id: "b", candidate_username: "declined", ai_usage: usage({ used: false, overall_agent_share: null }) }),
+      row({ attempt_id: "c", candidate_username: "heavy", ai_usage: usage({ overall_agent_share: 0.9 }) }),
+      // Used the assistant, but the share could not be computed. Known to
+      // have taken help by an unknown amount is genuinely off this scale,
+      // and must not be filed next to the candidate who declined it.
+      row({ attempt_id: "d", candidate_username: "unknown-share", ai_usage: usage({ overall_agent_share: null }) }),
+    ]);
+    renderPage();
+    await screen.findByText("heavy");
+
+    await user.click(screen.getByRole("button", { name: /ai use/i }));
+    expect(names()).toEqual(["heavy", "declined", "unmeasured", "unknown-share"]);
+
+    await user.click(screen.getByRole("button", { name: /ai use/i }));
+    // Reversed — and both unmeasured rows are still last, because they are
+    // not on the scale rather than at the bottom of it.
+    expect(names().slice(0, 2)).toEqual(["declined", "heavy"]);
+    expect(names().slice(2).sort()).toEqual(["unknown-share", "unmeasured"]);
+  });
+
+  it("does not rank an unmonitored attempt as the cleanest", async () => {
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([
+      row({ attempt_id: "a", candidate_username: "unwatched", integrity: integrity({ assessed: false, level: "none" }) }),
+      row({ attempt_id: "b", candidate_username: "clean", integrity: integrity({ assessed: true, level: "none" }) }),
+      row({ attempt_id: "c", candidate_username: "flagged", integrity: integrity({ assessed: true, level: "high" }) }),
+    ]);
+    renderPage();
+    await screen.findByText("clean");
+
+    await user.click(screen.getByRole("button", { name: /integrity/i }));
+    expect(names()).toEqual(["flagged", "clean", "unwatched"]);
+
+    await user.click(screen.getByRole("button", { name: /integrity/i }));
+    expect(names()).toEqual(["clean", "flagged", "unwatched"]);
+  });
+
+  it("announces the sort to a screen reader", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("dana");
+
+    await user.click(screen.getByRole("button", { name: /^candidate$/i }));
+    const header = screen.getByRole("columnheader", { name: /candidate/i });
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+
+    await user.click(screen.getByRole("button", { name: /^candidate$/i }));
+    expect(header).toHaveAttribute("aria-sort", "descending");
   });
 });
