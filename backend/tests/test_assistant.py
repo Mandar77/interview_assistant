@@ -309,6 +309,154 @@ def test_attribution_serialises():
     check("examples are capped", len(payload["examples"]) <= 5, str(len(payload["examples"])))
 
 
+
+# ---------------------------------------------------------------------------
+# Per-attempt summary, as the recruiter panel reads it
+# ---------------------------------------------------------------------------
+
+def _attempt(code="def f():\n    return compute_total(values, rate)\n", qid="q1"):
+    return {"id": "at1", "answers": [{"question_id": qid, "type": "coding", "code": code}]}
+
+
+def _turn(n, mode, reply="", qid="q1", redactions=0):
+    return {"turn": n, "mode": mode, "reply": reply, "question_id": qid,
+            "redactions": redactions}
+
+
+def test_three_states_not_one_percentage():
+    print("\nAvailable, used, neither")
+    from services.assist_service.summary import summarise_attempt
+
+    # Never offered. Reporting 0% would claim the candidate wrote everything
+    # unaided on evidence nobody collected -- the mistake the integrity
+    # column used to make by showing "Clean" for unmonitored attempts.
+    none_offered = summarise_attempt(_attempt(), [])
+    check("no record reads as unavailable", none_offered["available"] is False)
+    check("and not as a zero share", none_offered["overall_agent_share"] is None,
+          str(none_offered["overall_agent_share"]))
+    check("and not as notable", none_offered["notable"] is False)
+
+    # Offered and declined is a finding, and a different one.
+    declined = summarise_attempt(_attempt(), [], assistant_offered=True)
+    check("offered-and-declined is available", declined["available"] is True)
+    check("but not used", declined["used"] is False)
+    check("with a zero share, because we WERE looking",
+          declined["overall_agent_share"] == 0.0, str(declined["overall_agent_share"]))
+
+    # Any logged turn proves it was offered, for attempts predating the flag.
+    inferred = summarise_attempt(_attempt(), [_turn(1, "ask")])
+    check("a logged turn implies it was available", inferred["available"] is True)
+
+
+def test_the_share_and_its_evidence():
+    print("\nAttribution per question")
+    from services.assist_service.summary import summarise_attempt
+
+    agent = "```python\ndef f():\n    return compute_total(values, rate)\n```"
+    out = summarise_attempt(_attempt(), [_turn(1, "agent", agent)], assistant_offered=True)
+
+    check("the share is reported", out["overall_agent_share"] == 1.0,
+          str(out["overall_agent_share"]))
+    check("it is flagged as worth a minute", out["notable"] is True)
+    check("per-question detail is present", len(out["per_question"]) == 1,
+          str(out["per_question"]))
+    # A share is an assertion; the lines are what a reviewer can check.
+    check("the matching lines come with it",
+          len(out["per_question"][0]["examples"]) > 0, str(out["per_question"][0]))
+
+
+def test_ask_turns_do_not_count_as_authorship():
+    print("\nOnly agent output is attributed")
+    from services.assist_service.summary import summarise_attempt
+
+    # Ask mode cannot hand over a solution, so its replies must not be
+    # treated as a source of the submitted code even if they discuss it.
+    same_code = "```python\ndef f():\n    return compute_total(values, rate)\n```"
+    out = summarise_attempt(_attempt(), [_turn(1, "ask", same_code)], assistant_offered=True)
+    check("an ask turn contributes no share", out["overall_agent_share"] == 0.0,
+          str(out["overall_agent_share"]))
+    check("but the turn is still counted", out["total_turns"] == 1)
+    check("and shows in the mode breakdown", out["by_mode"].get("ask") == 1,
+          str(out["by_mode"]))
+
+
+def test_turns_are_matched_to_their_question():
+    print("\nPer-question matching")
+    from services.assist_service.summary import summarise_attempt
+
+    # Deliberately the SAME code as the submission. With different code the
+    # share would be zero whether or not the question filter worked, so the
+    # test would pass while proving nothing -- which is exactly what the
+    # first version of it did.
+    same = "```python\ndef f():\n    return compute_total(values, rate)\n```"
+    out = summarise_attempt(
+        _attempt(qid="q1"),
+        [_turn(1, "agent", same, qid="q2")],
+        assistant_offered=True,
+    )
+    check("an agent turn on another question does not attribute here",
+          out["overall_agent_share"] == 0.0, str(out["overall_agent_share"]))
+
+    # A turn with no question id counts everywhere, so asking with the
+    # editor unfocused is not a way to evade attribution.
+    mine = "```python\ndef f():\n    return compute_total(values, rate)\n```"
+    out2 = summarise_attempt(
+        _attempt(qid="q1"),
+        [_turn(1, "agent", mine, qid=None)],
+        assistant_offered=True,
+    )
+    check("an unattributed turn still counts", out2["overall_agent_share"] == 1.0,
+          str(out2["overall_agent_share"]))
+
+
+def test_refused_requests_are_surfaced():
+    print("\nRefused requests")
+    from services.assist_service.summary import summarise_attempt
+
+    out = summarise_attempt(
+        _attempt(),
+        [_turn(1, "ask", redactions=2), _turn(2, "ask", redactions=1)],
+        assistant_offered=True,
+    )
+    # These failed, which is why they are a count rather than a flag -- but
+    # a reviewer should be able to see the attempt.
+    check("redactions are totalled", out["redactions"] == 3, str(out["redactions"]))
+    check("they do not inflate the share", out["overall_agent_share"] == 0.0,
+          str(out["overall_agent_share"]))
+
+
+def test_an_attempt_with_no_code():
+    print("\nNothing with code submitted")
+    from services.assist_service.summary import summarise_attempt
+
+    mcq_only = {"id": "at1", "answers": [{"question_id": "q1", "type": "mcq",
+                                          "selected_option_ids": ["a"]}]}
+    out = summarise_attempt(mcq_only, [_turn(1, "agent", "x")], assistant_offered=True)
+    check("the share is null, not zero", out["overall_agent_share"] is None,
+          str(out["overall_agent_share"]))
+    check("it is not notable", out["notable"] is False)
+    check("the turn count still reports", out["total_turns"] == 1)
+
+
+def test_summary_survives_bad_data():
+    print("\nRobustness")
+    from services.assist_service.summary import summarise_attempt
+
+    for label, attempt, turns in [
+        ("no answers key", {"id": "a"}, [_turn(1, "agent", "x")]),
+        ("answers is None", {"id": "a", "answers": None}, []),
+        ("a non-dict answer", {"id": "a", "answers": ["nope"]}, []),
+        ("a non-dict turn", _attempt(), ["nope"]),
+        ("a turn with no mode", _attempt(), [{"turn": 1, "reply": "x"}]),
+    ]:
+        try:
+            out = summarise_attempt(attempt, turns)
+            check(f"{label}: does not raise", True)
+            check(f"{label}: still shaped correctly", "available" in out and "notable" in out)
+        except Exception as exc:  # noqa: BLE001
+            check(f"{label}: does not raise", False, repr(exc))
+
+
 def main():
     print("=" * 70)
     print("IN-IDE ASSISTANT (BETA)")
@@ -328,6 +476,13 @@ def main():
     test_attribution_ignores_comments_and_indentation()
     test_attribution_reads_unfenced_replies()
     test_attribution_serialises()
+    test_three_states_not_one_percentage()
+    test_the_share_and_its_evidence()
+    test_ask_turns_do_not_count_as_authorship()
+    test_turns_are_matched_to_their_question()
+    test_refused_requests_are_surfaced()
+    test_an_attempt_with_no_code()
+    test_summary_survives_bad_data()
 
     print("\n" + "=" * 70)
     print(f"RESULTS: {_passed} passed, {_failed} failed")

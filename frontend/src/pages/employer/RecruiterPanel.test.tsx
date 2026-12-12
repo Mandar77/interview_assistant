@@ -80,6 +80,20 @@ function detail(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * The cell under a named column header.
+ *
+ * Indexing cells by position broke the moment a column was added, which is
+ * a failure of the test rather than of the panel. Resolving through the
+ * header keeps it honest about what it is actually asserting.
+ */
+function cellUnder(header: string) {
+  const headers = screen.getAllByRole("columnheader").map((h) => h.textContent?.trim());
+  const index = headers.indexOf(header);
+  if (index < 0) throw new Error(`No "${header}" column. Headers: ${headers.join(", ")}`);
+  return screen.getAllByRole("cell")[index];
+}
+
 function renderPage() {
   return render(
     <ThemeProvider>
@@ -174,9 +188,9 @@ describe("the candidate table", () => {
 
   it("shows the candidate and their score", async () => {
     renderPage();
-    const cells = await screen.findAllByRole("cell");
-    expect(cells[0]).toHaveTextContent("dana");
-    expect(cells[1]).toHaveTextContent("72/100");
+    await screen.findAllByRole("cell");
+    expect(cellUnder("Candidate")).toHaveTextContent("dana");
+    expect(cellUnder("Score")).toHaveTextContent("72/100");
   });
 });
 
@@ -380,11 +394,144 @@ describe("recording a verdict", () => {
   });
 });
 
+describe("the AI-use column", () => {
+  // A different question from integrity. Not "was anything suspicious" --
+  // using an assistant is permitted where the assessment allows it -- but
+  // "how much of this did they write".
+  it("shows a dash when no assistant was offered", async () => {
+    candidates.mockResolvedValue([
+      row({ ai_usage: { available: false, used: false, total_turns: 0, overall_agent_share: null, notable: false } }),
+    ]);
+    renderPage();
+    await screen.findAllByRole("cell");
+    // Rendering 0% here would claim the candidate wrote everything unaided
+    // on evidence nobody collected -- the mistake the integrity column used
+    // to make with "Clean".
+    expect(cellUnder("AI use")).toHaveTextContent("—");
+    expect(cellUnder("AI use")).not.toHaveTextContent("0%");
+  });
+
+  it("distinguishes offered-and-declined from never-offered", async () => {
+    candidates.mockResolvedValue([
+      row({ ai_usage: { available: true, used: false, total_turns: 0, overall_agent_share: null, notable: false } }),
+    ]);
+    renderPage();
+    await screen.findAllByRole("cell");
+    // Declining help that was there is a finding; it is not the same as
+    // nobody looking.
+    expect(cellUnder("AI use")).toHaveTextContent("Not used");
+  });
+
+  it("reports the share when an agent wrote some of it", async () => {
+    candidates.mockResolvedValue([
+      row({ ai_usage: { available: true, used: true, total_turns: 6, overall_agent_share: 0.82, notable: true } }),
+    ]);
+    renderPage();
+    await screen.findAllByRole("cell");
+    expect(cellUnder("AI use")).toHaveTextContent("82% agent");
+  });
+
+  it("falls back to a turn count when nothing with code was submitted", async () => {
+    candidates.mockResolvedValue([
+      row({ ai_usage: { available: true, used: true, total_turns: 3, overall_agent_share: null, notable: false } }),
+    ]);
+    renderPage();
+    await screen.findAllByRole("cell");
+    expect(cellUnder("AI use")).toHaveTextContent("3 turns");
+  });
+
+  it("falls back to a dash on an older response with no usage field", async () => {
+    candidates.mockResolvedValue([row({ ai_usage: undefined })]);
+    renderPage();
+    await screen.findAllByRole("cell");
+    expect(cellUnder("AI use")).toHaveTextContent("—");
+  });
+});
+
+describe("the assistant panel in the drawer", () => {
+  it("shows the lines the share was built from", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        ai_usage: {
+          available: true,
+          used: true,
+          total_turns: 4,
+          by_mode: { ask: 2, agent: 2 },
+          redactions: 1,
+          overall_agent_share: 0.75,
+          notable: true,
+          per_question: [
+            {
+              question_id: "q1",
+              agent_share: 0.75,
+              submitted_lines: 8,
+              matched_lines: 6,
+              agent_turns: 2,
+              examples: ["seen[n] = i", "return [seen[target - n], i]"],
+            },
+          ],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(screen.getByText(/75% of the submitted code matched/i)).toBeInTheDocument();
+    // A share is an assertion; the lines are what a reviewer can check.
+    expect(screen.getByText("seen[n] = i")).toBeInTheDocument();
+    expect(screen.getByText(/renaming variables lowers it/i)).toBeInTheDocument();
+    expect(screen.getByText(/the defence score is what answers that/i)).toBeInTheDocument();
+  });
+
+  it("reports refused requests without treating them as findings", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        ai_usage: {
+          available: true, used: true, total_turns: 3, by_mode: { ask: 3 },
+          redactions: 2, overall_agent_share: 0, notable: false, per_question: [],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(screen.getByText(/2 requests for code in a mode that does not write it/i))
+      .toBeInTheDocument();
+    expect(screen.getByText(/those were refused/i)).toBeInTheDocument();
+  });
+
+  it("says plainly when an available assistant went unused", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        ai_usage: {
+          available: true, used: false, total_turns: 0,
+          overall_agent_share: null, notable: false, per_question: [],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+    expect(screen.getByText(/was available on this assessment and was not used/i))
+      .toBeInTheDocument();
+  });
+
+  it("shows nothing at all when no assistant was offered", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(detail({ ai_usage: { available: false, used: false, total_turns: 0, overall_agent_share: null, notable: false } }));
+    renderPage();
+    await openDrawer(user);
+    expect(screen.queryByText(/assistant use/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("the verdict column", () => {
   it("reads as words, not as an enum", async () => {
     candidates.mockResolvedValue([row({ verdict: "pending_review" })]);
     renderPage();
-    const cells = await screen.findAllByRole("cell");
-    expect(within(cells[3]).getByText("pending review")).toBeInTheDocument();
+    await screen.findAllByRole("cell");
+    expect(cellUnder("Verdict")).toHaveTextContent("pending review");
   });
 });

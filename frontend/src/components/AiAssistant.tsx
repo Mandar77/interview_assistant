@@ -42,6 +42,9 @@ interface Turn {
 
 interface Props {
   sessionId: string;
+  /** Set in an employer assessment, so the recruiter panel can attribute
+   *  the submission afterwards. Absent for anonymous self-practice. */
+  attemptId?: string;
   questionId?: string;
   /** The editor's current contents, sent so answers are about their code. */
   code?: string;
@@ -58,6 +61,7 @@ const FALLBACK_MODES: AssistModeInfo[] = [
 
 export default function AiAssistant({
   sessionId,
+  attemptId,
   questionId,
   code,
   language = "python",
@@ -105,6 +109,7 @@ export default function AiAssistant({
     try {
       const res = await askAssistant({
         session_id: sessionId,
+        attempt_id: attemptId,
         message,
         mode,
         question_id: questionId,
@@ -127,7 +132,7 @@ export default function AiAssistant({
     } finally {
       setBusy(false);
     }
-  }, [draft, busy, mode, sessionId, questionId, code, language, problemStatement]);
+  }, [draft, busy, mode, sessionId, attemptId, questionId, code, language, problemStatement]);
 
   return (
     <div className="rounded-[var(--radius-panel)] bg-[var(--surface)] p-4 shadow-[var(--shadow-md)]">

@@ -96,6 +96,9 @@ export interface AssessmentPermissions {
   block_tab_switch?: boolean;
   block_copy_paste?: boolean;
   watermark?: boolean;
+  /** Offer the in-IDE assistant on coding questions. Off by default, so no
+   *  existing assessment silently gains it. */
+  allow_ai_assistant?: boolean;
 }
 
 export interface Assessment {
@@ -147,6 +150,35 @@ export interface IntegrityAssessment {
   not_monitored: string[];
 }
 
+/**
+ * Assistant use and code attribution for one attempt.
+ *
+ * Three states, not one percentage. `available: false` means nobody was
+ * recording -- which is NOT the same as the candidate writing it all
+ * themselves, and must never render as 0%. The integrity column used to
+ * make exactly that mistake by showing "Clean" for unmonitored attempts.
+ */
+export interface AiUsage {
+  available: boolean;
+  used: boolean;
+  total_turns: number;
+  /** 0-1, or null when nothing with code was submitted. */
+  overall_agent_share: number | null;
+  /** Past the point where "how much of this is theirs" is worth a minute. */
+  notable: boolean;
+  by_mode?: Record<string, number>;
+  /** Code stripped from a non-writing mode: attempts that failed. */
+  redactions?: number;
+  per_question?: {
+    question_id: string | null;
+    agent_share: number | null;
+    submitted_lines: number;
+    matched_lines: number;
+    agent_turns: number;
+    examples: string[];
+  }[];
+}
+
 export interface CandidatePanelRow {
   attempt_id: string;
   assessment_id: string;
@@ -157,6 +189,8 @@ export interface CandidatePanelRow {
   proctoring_summary: Record<string, number>;
   /** Weighted read of proctoring_summary. Absent on older responses. */
   integrity?: IntegrityAssessment;
+  /** Assistant use. Absent on older responses. */
+  ai_usage?: AiUsage;
   /** True when the window closed before the candidate submitted. */
   expired?: boolean;
   submitted_at: string | null;

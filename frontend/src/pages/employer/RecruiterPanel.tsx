@@ -8,9 +8,10 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
+import { Bot, CheckCircle2, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
 import {
   recruiterApi,
+  type AiUsage,
   type CandidatePanelRow,
   type IntegrityAssessment,
 } from "../../api/platform";
@@ -59,6 +60,40 @@ const LEVEL_LABEL: Record<string, string> = {
   medium: "Medium",
   high: "High",
 };
+
+/**
+ * The AI-use column.
+ *
+ * A different question from integrity. Not "was anything suspicious" --
+ * using an assistant is permitted where the assessment allows it -- but
+ * "how much of this did they write".
+ *
+ * Three states, deliberately not collapsed into one percentage. An
+ * assessment that never offered an assistant has no record, and rendering
+ * that as 0% would claim the candidate wrote everything unaided on evidence
+ * nobody collected. That is the mistake the integrity column used to make
+ * with "Clean", and it is not worth making twice.
+ */
+function AiUsageCell({ usage }: { usage?: AiUsage }) {
+  if (!usage || !usage.available) {
+    return <span className="text-[var(--text-muted)]">—</span>;
+  }
+  if (!usage.used) {
+    // Offered and declined. That is a finding, and a different one from
+    // "we were not looking".
+    return <span className="text-[var(--text-secondary)]">Not used</span>;
+  }
+
+  const share = usage.overall_agent_share;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Bot size={14} className="text-[var(--text-muted)]" aria-hidden />
+      <span className={usage.notable ? "text-[var(--warning)]" : "text-[var(--text-secondary)]"}>
+        {share === null ? `${usage.total_turns} turns` : `${Math.round(share * 100)}% agent`}
+      </span>
+    </span>
+  );
+}
 
 /**
  * The integrity column.
@@ -164,6 +199,7 @@ export default function RecruiterPanel() {
                 <th className="px-5 py-3 font-medium">Candidate</th>
                 <th className="px-5 py-3 font-medium">Score</th>
                 <th className="px-5 py-3 font-medium">Integrity</th>
+                <th className="px-5 py-3 font-medium">AI use</th>
                 <th className="px-5 py-3 font-medium">Verdict</th>
                 <th className="px-5 py-3" />
               </tr>
@@ -179,6 +215,9 @@ export default function RecruiterPanel() {
                     </td>
                     <td className="px-5 py-3.5">
                       <IntegrityCell integrity={r.integrity} rawFlags={flags} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <AiUsageCell usage={r.ai_usage} />
                     </td>
                     <td className="px-5 py-3.5 capitalize text-[var(--text-secondary)]">
                       {r.verdict?.replace("_", " ")}
@@ -276,6 +315,81 @@ export default function RecruiterPanel() {
                 <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
                   A flag is a reason to look, not a finding. Every signal here has an innocent
                   explanation, and none of this affects the score.
+                </p>
+              </div>
+            )}
+
+            {/* Assistant use, with the lines the share is built from.
+                Permitted where the assessment allows it, so this is a
+                measurement rather than a flag -- and the thing that turns
+                it into a judgement is the defence score above, which asks
+                whether they can account for the code whoever wrote it. */}
+            {detail.ai_usage?.available && (
+              <div className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+                <div className="flex items-baseline justify-between">
+                  <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                    Assistant use
+                  </p>
+                  <AiUsageCell usage={detail.ai_usage} />
+                </div>
+
+                {!detail.ai_usage.used ? (
+                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                    The assistant was available on this assessment and was not used.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                      {detail.ai_usage.total_turns} message
+                      {detail.ai_usage.total_turns === 1 ? "" : "s"}
+                      {detail.ai_usage.by_mode
+                        ? ` (${Object.entries(detail.ai_usage.by_mode)
+                            .map(([mode, n]) => `${n} ${mode}`)
+                            .join(", ")})`
+                        : ""}
+                      .
+                    </p>
+
+                    {(detail.ai_usage.per_question ?? [])
+                      .filter((q: any) => q.agent_share !== null && q.matched_lines > 0)
+                      .map((q: any) => (
+                        <div key={q.question_id ?? "unknown"} className="mt-2.5">
+                          <p className="text-sm text-[var(--text)]">
+                            {Math.round((q.agent_share ?? 0) * 100)}% of the submitted code
+                            matched the assistant&rsquo;s output ({q.matched_lines} of{" "}
+                            {q.submitted_lines} lines).
+                          </p>
+                          {q.examples?.length > 0 && (
+                            <ul className="mt-1 space-y-0.5">
+                              {q.examples.map((line: string, i: number) => (
+                                <li
+                                  key={i}
+                                  className="truncate font-mono text-xs text-[var(--text-muted)]"
+                                >
+                                  {line}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+
+                    {(detail.ai_usage.redactions ?? 0) > 0 && (
+                      <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-muted)]">
+                        {detail.ai_usage.redactions} request
+                        {detail.ai_usage.redactions === 1 ? "" : "s"} for code in a mode that
+                        does not write it. Those were refused — shown because the attempt is
+                        worth seeing, not because it succeeded.
+                      </p>
+                    )}
+                  </>
+                )}
+
+                <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                  Matching is line-by-line and approximate: renaming variables lowers it,
+                  shared boilerplate raises it, and it cannot tell someone who read and
+                  understood the code from someone who pasted it. The defence score is what
+                  answers that.
                 </p>
               </div>
             )}

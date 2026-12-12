@@ -20,6 +20,7 @@ import { CheckCircle2, Clock, Maximize2, ShieldCheck } from "lucide-react";
 import { workspaceApi, type AnswerPayload, type Assessment } from "../../api/platform";
 import { useAuth } from "../../auth/AuthContext";
 import { useProctoring } from "../../hooks/useProctoring";
+import AiAssistant from "../../components/AiAssistant";
 import { formatRemaining, useAttemptClock } from "../../hooks/useAttemptClock";
 import { Badge, Button, Textarea } from "../../ui";
 
@@ -325,6 +326,25 @@ export default function AttemptRunner() {
                   placeholder={q.type === "coding" ? "Write your solution…" : "Type your answer…"}
                   className={q.type === "coding" ? "font-mono text-sm" : "text-sm"}
                 />
+              )}
+
+              {/* The assistant, on coding questions only, and only when the
+                  assessment allows it. Keyed by attempt so the recruiter
+                  panel can attribute the submission afterwards.
+                  Using it is permitted; what the panel reports is how much
+                  of the final code came from it, which is a different and
+                  more useful thing than whether help was taken at all. */}
+              {q.type === "coding" && attemptId && permissions?.allow_ai_assistant && (
+                <div className="mt-4">
+                  <AiAssistant
+                    sessionId={attemptId}
+                    attemptId={attemptId}
+                    questionId={q.id}
+                    code={answers[q.id] || ""}
+                    language="python"
+                    problemStatement={q.prompt}
+                  />
+                </div>
               )}
             </div>
           ))}
