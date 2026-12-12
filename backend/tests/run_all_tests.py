@@ -40,14 +40,41 @@ class MasterTestRunner:
     """Runs all test suites and generates reports."""
     
     def __init__(self):
+        # The suites CI runs. These need nothing: no server, no Ollama, no
+        # Judge0. This list was missing almost all of them, so a green run
+        # of this script meant far less than it looked like.
         self.suites = [
-            # In-process platform suite (Phases 9-13) - no running server needed.
             TestSuite("Platform E2E (Phases 9-13)", "test_platform_e2e.py", 240),
-            TestSuite("E2E Interview Flows", "test_e2e_interview_flow.py", 180),
-            TestSuite("Backend Integration", "test_integration_complete.py", 300),
-            TestSuite("Frontend Flow Simulation", "test_frontend_e2e_simulation.py", 120),
-            TestSuite("Code Execution", "test_code_execution.py", 60),
-            TestSuite("Performance & Load", "test_performance_load.py", 600),
+            TestSuite("Provider contracts", "test_providers.py", 180),
+            TestSuite("Authorization", "test_authorization.py", 120),
+            TestSuite("Repository contract", "test_sql_repository.py", 120),
+            TestSuite("SSRF guards", "test_ssrf.py", 120),
+            TestSuite("Password hashing", "test_password_hashing.py", 180),
+            TestSuite("Prompt injection", "test_prompt_injection.py", 120),
+            TestSuite("WebSocket admission", "test_websocket_guard.py", 120),
+            TestSuite("Path traversal", "test_path_traversal.py", 120),
+            TestSuite("Bounded concurrency", "test_concurrency.py", 180),
+            TestSuite("Attempt timing and autosave", "test_attempt_timing.py", 180),
+            TestSuite("Integrity scoring", "test_suspicion.py", 120),
+            TestSuite("Defence questions", "test_defence.py", 120),
+            TestSuite("Grounded grading", "test_grounding.py", 120),
+            TestSuite("Assistant modes and attribution", "test_assistant.py", 180),
+            TestSuite("Recruiter routes", "test_recruiter_routes.py", 120),
+        ]
+
+        # Integration scripts that drive a LIVE stack. They are not in CI
+        # and are skipped here unless the services they need are actually
+        # up, because a suite that fails for want of a server teaches
+        # nobody anything and trains people to ignore red.
+        self.live_suites = [
+            TestSuite("E2E Interview Flows (live)", "test_e2e_interview_flow.py", 180),
+            TestSuite("Backend Integration (live)", "test_integration_complete.py", 300),
+            TestSuite("Code Execution (live)", "test_code_execution.py", 60),
+            TestSuite("Data consistency (live)", "test_data_consistency.py", 180),
+            TestSuite("Full OA flow (live)", "test_full_oa_flow.py", 180),
+            TestSuite("Question streaming (live)", "test_question_stream.py", 180),
+            TestSuite("Stress scenarios (live)", "test_stress_scenarios.py", 300),
+            TestSuite("WebSocket streaming (live)", "test_websocket_stream.py", 180),
         ]
         self.start_time = None
         self.end_time = None
@@ -72,7 +99,19 @@ class MasterTestRunner:
             suite.execution_time = time.time() - start
             suite.output = result.stdout
             suite.error = result.stderr
-            suite.passed = result.returncode == 0
+
+            # Exit 0 is not evidence a suite ran. An EMPTY python file exits
+            # 0, and two of them were listed here and reported green for as
+            # long as this runner has existed. A suite must say what it did.
+            ran_something = "RESULTS:" in (result.stdout or "")
+            suite.passed = result.returncode == 0 and ran_something
+            if result.returncode == 0 and not ran_something:
+                suite.error = (
+                    (suite.error or "")
+                    + " The script exited 0 but reported no RESULTS line, so it"
+                      " ran no assertions. Treating that as a failure: a suite"
+                      " that proves nothing must not read as green."
+                )
             
             # Print output
             print(suite.output)
@@ -116,6 +155,21 @@ class MasterTestRunner:
         if skip_load_tests:
             print(f"{Colors.WARNING}[WARN]  Skipping load tests (--skip-load flag){Colors.ENDC}")
             self.suites = [s for s in self.suites if "Load" not in s.name]
+
+        # The live-stack scripts run only when there is a stack. Skipping
+        # them loudly beats failing them: a suite that goes red because
+        # nobody started a server teaches nothing and trains people to
+        # ignore red, which is how the two empty suites in this list went
+        # unnoticed for so long.
+        if _backend_is_up():
+            print(f"{Colors.OKGREEN}[OK] Backend reachable - including the live suites{Colors.ENDC}")
+            self.suites = self.suites + self.live_suites
+        else:
+            print(
+                f"{Colors.WARNING}[SKIP] No backend on localhost:8000, so "
+                f"{len(self.live_suites)} live-stack suites are skipped. "
+                f"They are not in CI either; start the stack to run them.{Colors.ENDC}"
+            )
         
         print("\n")
         
@@ -155,20 +209,20 @@ class MasterTestRunner:
         print("-" * 65)
         
         for suite in self.suites:
-            status = f"{Colors.OKGREEN}✅ PASSED{Colors.ENDC}" if suite.passed else f"{Colors.FAIL}[FAIL] FAILED{Colors.ENDC}"
+            status = f"{Colors.OKGREEN}[OK] PASSED{Colors.ENDC}" if suite.passed else f"{Colors.FAIL}[FAIL] FAILED{Colors.ENDC}"
             print(f"{suite.name:<35} {status:<24} {suite.execution_time:>6.2f}s")
         
         # Overall status
         print("\n" + "="*80)
         if all(suite.passed for suite in self.suites):
-            print(f"{Colors.OKGREEN}{Colors.BOLD} ALL TESTS PASSED - READY FOR DEPLOYMENT 🎉{Colors.ENDC}")
+            print(f"{Colors.OKGREEN}{Colors.BOLD} ALL TESTS PASSED - READY FOR DEPLOYMENT [DONE]{Colors.ENDC}")
         else:
             print(f"{Colors.FAIL}{Colors.BOLD}[FAIL] SOME TESTS FAILED - FIX BEFORE DEPLOYMENT{Colors.ENDC}")
             
             failed_suites = [s for s in self.suites if not s.passed]
             print(f"\n{Colors.FAIL}Failed suites:{Colors.ENDC}")
             for suite in failed_suites:
-                print(f"  • {suite.name}")
+                print(f"  - {suite.name}")
                 if suite.error:
                     print(f"    Error: {suite.error[:100]}")
         
@@ -206,12 +260,20 @@ class MasterTestRunner:
         with open(report_path, 'w') as f:
             json.dump(report, f, indent=2)
         
-        print(f"📄 Detailed report saved: {report_path}\n")
+        print(f"[REPORT] Detailed report saved: {report_path}\n")
         
         # Also save summary to latest.json for easy access
         latest_path = report_dir / "latest.json"
         with open(latest_path, 'w') as f:
             json.dump(report, f, indent=2)
+
+
+def _backend_is_up() -> bool:
+    """Is there a server to run the live suites against?"""
+    try:
+        return requests.get("http://localhost:8000/health", timeout=3).status_code == 200
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def check_prerequisites():
@@ -247,13 +309,13 @@ def check_prerequisites():
     # Print results
     all_passed = True
     for name, passed, error in checks:
-        status = f"{Colors.OKGREEN}[OK]{Colors.ENDC}" if passed else f"{Colors.FAIL}❌{Colors.ENDC}"
+        status = f"{Colors.OKGREEN}[OK]{Colors.ENDC}" if passed else f"{Colors.FAIL}[FAIL]{Colors.ENDC}"
         print(f"  {status} {name:<20} {error}")
         if not passed:
             all_passed = False
     
     if not all_passed:
-        print(f"\n{Colors.FAIL}❌ Prerequisites not met. Start required services:{Colors.ENDC}")
+        print(f"\n{Colors.FAIL}[FAIL] Prerequisites not met. Start required services:{Colors.ENDC}")
         print("   1. Backend: python app.py")
         print("   2. Ollama: ollama serve")
         print("   3. Judge0: docker-compose -f docker-compose.judge0.yml up -d")
@@ -271,10 +333,17 @@ if __name__ == "__main__":
     parser.add_argument("--quick", action="store_true", help="Run only essential tests")
     args = parser.parse_args()
     
-    # Check prerequisites
-    if not check_prerequisites():
-        sys.exit(1)
-    
+    # Report on the live stack, but do NOT gate on it.
+    #
+    # This used to exit(1) when no backend, Ollama or Judge0 was running,
+    # which refused to run sixteen suites that need none of them. Combined
+    # with the crash on Windows (emoji the console cannot encode) the script
+    # was effectively unrunnable on a developer's machine, which is how two
+    # EMPTY suites sat in its list reporting green.
+    #
+    # The live suites are added by run_all() only when a backend answers.
+    check_prerequisites()
+
     # Run tests
     runner = MasterTestRunner()
     
