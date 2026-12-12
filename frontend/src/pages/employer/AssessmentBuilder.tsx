@@ -303,6 +303,69 @@ export default function AssessmentBuilder() {
             </div>
           </Card>
 
+          {/* Deliberately its own card, not another row in the proctoring
+              list. Everything above restricts what a candidate may do; this
+              grants something. Sitting between "Block tab switching" and
+              "Watermark overlay" it would read as a third lock, which is
+              the opposite of what it is. */}
+          <Card>
+            <div className="border-b border-[var(--border)] px-5 py-4">
+              <h2 className="text-base font-semibold text-[var(--text)]">AI assistance</h2>
+            </div>
+            <div className="px-5 py-4">
+              <button
+                onClick={() => togglePermission("allow_ai_assistant")}
+                className="flex w-full items-center justify-between text-left"
+              >
+                <div className="pr-4">
+                  <p className="text-sm font-medium text-[var(--text)]">
+                    Allow the in-IDE assistant
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-muted)]">
+                    Ask, Plan and Agent modes on coding questions.
+                  </p>
+                </div>
+                <span
+                  role="switch"
+                  aria-checked={!!assessment.permissions.allow_ai_assistant}
+                  aria-label="Allow the in-IDE assistant"
+                  className={`relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)] transition-colors ${
+                    assessment.permissions.allow_ai_assistant
+                      ? "bg-[var(--accent)]"
+                      : "bg-[var(--surface-3)]"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-4 w-4 rounded-[var(--radius-pill)] bg-white shadow transition-[background-color,border-color,color,box-shadow,transform] ${
+                      assessment.permissions.allow_ai_assistant ? "left-4" : "left-0.5"
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {/* What the author is actually choosing. Turning this on
+                  changes what the assessment measures, and that is worth
+                  saying once, here, rather than leaving them to discover it
+                  from the results. */}
+              <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                {assessment.permissions.allow_ai_assistant ? (
+                  <>
+                    You are measuring whether a candidate can direct an assistant and
+                    account for what it produces. Every message is recorded, the panel
+                    reports how much of their code came from the agent, and they are
+                    asked to explain it out loud.
+                  </>
+                ) : (
+                  <>
+                    Candidates write coding answers unaided. Turn this on to measure how
+                    they work with an assistant instead — usage and code attribution are
+                    reported to you either way.
+                  </>
+                )}
+              </p>
+            </div>
+          </Card>
+
           <Card>
             <div className="border-b border-[var(--border)] px-5 py-4">
               <h2 className="text-base font-semibold text-[var(--text)]">Assign candidates</h2>

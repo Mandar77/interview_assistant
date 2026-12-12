@@ -32,6 +32,13 @@ ollama list  # Should show llama3.2
 ### Phase 2: Automated Backend Tests (20-30 minutes)
 
 Run tests in this order:
+
+> **Which of these CI actually runs:** none of them. Every script in this
+> file needs a live backend, and several need Ollama or Judge0 too. The
+> sixteen suites CI runs need nothing, and `python tests/run_all_tests.py`
+> runs those plus — only when a backend answers on :8000 — the live ones
+> below.
+
 ```powershell
 cd backend
 
@@ -45,16 +52,11 @@ python tests\test_integration_complete.py
 # Expected: 40-50 tests pass
 # ⚠️  Watch for any FAIL messages
 
-# Test 3: Frontend Flow Simulation
-python tests\test_frontend_e2e_simulation.py
-# Expected: All flows complete successfully
-# ⚠️  Check for CRITICAL bugs
-
-# Test 4: Data Consistency
+# Test 3: Data Consistency
 python tests\test_data_consistency.py
 # Expected: No critical/high issues
 
-# Test 5: Code Execution Specific
+# Test 4: Code Execution Specific
 python tests\test_code_execution.py
 # Expected: All 4 tests pass with 100% success
 ```
@@ -77,11 +79,13 @@ python tests\test_stress_scenarios.py
 # - Response times stay reasonable
 # - No memory leaks
 
-# Performance tests
-python tests\test_performance_load.py
-# Warning: This will take 10-15 minutes
-# Watch Task Manager/Activity Monitor for memory spikes
 ```
+
+> There is no `test_performance_load.py` and no
+> `test_frontend_e2e_simulation.py`. Both existed as EMPTY files, were
+> listed in `run_all_tests.py`, and reported green on every run, because an
+> empty Python file exits 0. They have been deleted. Load testing lives in
+> `perf/load-test.js` (k6) instead.
 
 **Monitor during stress tests:**
 - [ ] Backend memory usage (should stay <1GB)
