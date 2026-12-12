@@ -22,6 +22,7 @@ from models.platform_schemas import (
 )
 from services.auth_service.dependencies import get_employer_user
 from services.assist_service.summary import summarise_attempt
+from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service import similarity as sim
 from services.proctoring_service.suspicion import score_integrity
 from services.comms_service.mailer import (
@@ -220,6 +221,12 @@ async def list_candidates(
                 # or a cohort of one). Absent is not the same as clean.
                 "similarity": best_match.to_dict() if best_match else None,
                 "compared": cohort is not None,
+                # Whether they could account for what they submitted. The
+                # column that turns the agent share above from a statistic
+                # into a judgement -- reported beside it and never folded
+                # into it, because one is a measurement of the code and the
+                # other is a measurement of the person.
+                "defence": defence.summarise(att, (assessment or {}).get("permissions")),
                 "expired": att.get("expired", False),
                 "submitted_at": att.get("submitted_at"),
                 "verdict": (decision or {}).get("verdict", RecruiterVerdict.PENDING.value),
@@ -301,6 +308,17 @@ async def candidate_detail(
         "ai_usage": summarise_attempt(
             att, ai_turns, assistant_offered=_assistant_offered(assessment)
         ),
+        # The defence, with every question, answer and grounding note. The
+        # drawer prints the answers in full: a grounding score with nothing
+        # under it is an accusation a reviewer cannot check, and this is the
+        # one signal here that is about what a person said rather than what
+        # a browser recorded.
+        "defence": {
+            **defence.summarise(att, (assessment or {}).get("permissions")),
+            "results": (att.get("defence") or {}).get("results") or [],
+            "expires_at": (att.get("defence") or {}).get("expires_at"),
+            "completed_at": (att.get("defence") or {}).get("completed_at"),
+        },
     }
 
 

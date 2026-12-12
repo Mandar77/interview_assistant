@@ -103,6 +103,21 @@ def test_the_ai_template_does_not_fight_itself():
     # The defence is spoken, so the microphone is the one thing it needs.
     check("the microphone is required", perms.get("require_mic") is True)
 
+    # The promise in the description, checked against the configuration that
+    # has to keep it.
+    #
+    # This template shipped for a day saying the candidate "is then asked to
+    # explain the code out loud" while nothing in the employer assessment
+    # flow asked them anything. The description was true of the practice
+    # interview and false of the product it was describing, and no test
+    # noticed because no test compared the two.
+    description = (t or {}).get("description", "").lower()
+    promises_defence = "explain the code" in description
+    check("the description promises a defence", promises_defence, description[:120])
+    check("and the permissions deliver one",
+          perms.get("require_code_defence") is True,
+          str(perms.get("require_code_defence")))
+
     questions = [q for s in (t or {}).get("sections", []) for q in s.get("questions", [])]
     check("it has a coding question", any(q["type"] == "coding" for q in questions),
           str([q["type"] for q in questions]))
@@ -121,6 +136,10 @@ def test_the_classic_template_is_its_opposite():
     # Useful only if it is actually the contrasting configuration.
     check("copy and paste IS blocked", perms.get("block_copy_paste") is True)
     check("fullscreen is enforced", perms.get("force_fullscreen") is True)
+    # Off here so the comparison between the two templates isolates one
+    # variable: the assistant.
+    check("no defence either", perms.get("require_code_defence") is False,
+          str(perms.get("require_code_defence")))
 
     ai = get_starter(f"{STARTER_PREFIX}ai-assisted-coding")
     ai_q = [q["prompt"] for s in ai["sections"] for q in s["questions"]]

@@ -99,6 +99,10 @@ export interface AssessmentPermissions {
   /** Offer the in-IDE assistant on coding questions. Off by default, so no
    *  existing assessment silently gains it. */
   allow_ai_assistant?: boolean;
+  /** Ask the candidate to explain the code they submitted, after they submit,
+   *  and grade that explanation against the code. Separate from the assistant
+   *  toggle: an unaided screen can ask for a defence too. */
+  require_code_defence?: boolean;
 }
 
 /**
@@ -220,6 +224,77 @@ export interface SubmissionMatch {
   notable: boolean;
 }
 
+/**
+ * One defence question as the candidate sees it.
+ *
+ * No `looking_for`: the server strips it. It says in a sentence what a good
+ * answer contains, which beside the question would turn the exercise into
+ * reading comprehension.
+ */
+export interface DefenceQuestionCard {
+  item: number;
+  index: number;
+  question_id: string;
+  question: string;
+  focus: string;
+  is_fallback: boolean;
+}
+
+export interface DefenceStart {
+  status: "pending" | "not_applicable";
+  questions: DefenceQuestionCard[];
+  expires_at?: string;
+  seconds_remaining?: number | null;
+  used_fallback_questions?: boolean;
+}
+
+export interface DefenceAnswerPayload {
+  item: number;
+  index: number;
+  answer: string;
+  /** How it was captured. The grader ignores it; a reviewer does not. */
+  channel: "spoken" | "typed";
+}
+
+export interface DefenceResultCard {
+  question: string;
+  focus: string;
+  answered: boolean;
+  technical: number | null;
+  grounding: number | null;
+  feedback: string;
+  contradictions: string[];
+}
+
+export interface DefenceOutcome {
+  status: string;
+  defence_score: number | null;
+  grounding_score: number | null;
+  asked: number;
+  answered: number;
+  late: boolean;
+  results: DefenceResultCard[];
+}
+
+/**
+ * The defence as the recruiter panel reads it.
+ *
+ * `required: false` means the assessment never asked -- which is a different
+ * thing from a candidate who was asked and declined, and the panel must not
+ * render them the same way.
+ */
+export interface DefenceSummary {
+  required: boolean;
+  status: "not_required" | "not_applicable" | "pending" | "skipped" | "completed";
+  defence_score: number | null;
+  grounding_score: number | null;
+  asked: number;
+  answered: number;
+  late: boolean;
+  used_fallback_questions: boolean;
+  grounding_concern: boolean;
+}
+
 export interface CandidatePanelRow {
   attempt_id: string;
   assessment_id: string;
@@ -240,6 +315,9 @@ export interface CandidatePanelRow {
   compared?: boolean;
   /** True when the window closed before the candidate submitted. */
   expired?: boolean;
+  /** Whether they could account for what they submitted. Absent on older
+   *  responses; `required: false` means the assessment never asked. */
+  defence?: DefenceSummary;
   submitted_at: string | null;
   verdict: string;
 }
@@ -374,10 +452,34 @@ export const workspaceApi = {
       // overall_score is the percentage of available points earned (0-100).
       // `expired` is true when the window closed first: the server scored the
       // last autosave rather than this payload.
-      .post<{ attempt_id: string; overall_score: number; expired?: boolean }>(
-        "/workspace/attempts/submit",
-        { attempt_id, answers },
-      )
+      .post<{
+        attempt_id: string;
+        overall_score: number;
+        expired?: boolean;
+        /** A defence stage is still to come. The client cannot work this out
+         *  for itself -- it does not know what counts as defensible code. */
+        defence_required?: boolean;
+      }>("/workspace/attempts/submit", { attempt_id, answers })
+      .then((r) => r.data),
+
+  /** Questions about the code just submitted. Idempotent: a reload returns
+   *  the same questions and the same deadline rather than a fresh set. */
+  startDefence: (attempt_id: string) =>
+    api
+      .post<DefenceStart>("/workspace/attempts/defence/start", { attempt_id })
+      .then((r) => r.data),
+  submitDefence: (attempt_id: string, answers: DefenceAnswerPayload[]) =>
+    api
+      .post<DefenceOutcome>("/workspace/attempts/defence/submit", {
+        attempt_id,
+        answers,
+      })
+      .then((r) => r.data),
+  /** Declining, recorded as its own state. A closed tab is not a refusal and
+   *  the panel shows the difference to a human deciding about a person. */
+  skipDefence: (attempt_id: string) =>
+    api
+      .post<{ status: string }>("/workspace/attempts/defence/skip", { attempt_id })
       .then((r) => r.data),
 };
 

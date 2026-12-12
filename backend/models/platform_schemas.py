@@ -132,6 +132,17 @@ class AssessmentPermissions(BaseModel):
     # writing the solution unaided. Usage and code attribution are reported
     # to the reviewer either way.
     allow_ai_assistant: bool = False
+    # Ask the candidate to defend the code they submitted, after they submit.
+    #
+    # Separate from allow_ai_assistant rather than implied by it. The two are
+    # genuinely separable -- an unaided screen can still ask someone to
+    # account for what they wrote -- and a behaviour hidden inside another
+    # toggle is a behaviour the author cannot switch off when it does not
+    # suit them. The builder turns both on together, because the pairing is
+    # what the product is about, but it turns on a flag they can see.
+    #
+    # Off by default, so no existing assessment silently gains a stage.
+    require_code_defence: bool = False
 
 
 class MCQOption(BaseModel):
@@ -306,6 +317,14 @@ class AssessmentAttempt(BaseModel):
     # worse than having no deadline.
     autosaved_answers: List[AnswerSubmission] = Field(default_factory=list)
     autosaved_at: Optional[str] = None
+
+    # ---- Defence ----------------------------------------------------------
+    # The post-submit stage where the candidate explains the code they
+    # submitted, graded against that code. Written once when the questions
+    # are generated and once when they are graded; absent on every attempt
+    # at an assessment that does not ask for one. Shape and reasoning:
+    # services/proctoring_service/attempt_defence.py.
+    defence: Optional[dict] = None
 
 
 class StartAttemptRequest(BaseModel):

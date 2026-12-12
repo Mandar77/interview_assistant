@@ -8,10 +8,11 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bot, CheckCircle2, Copy, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
+import { Bot, CheckCircle2, Copy, MessageSquare, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
 import {
   recruiterApi,
   type AiUsage,
+  type DefenceSummary,
   type SubmissionMatch,
   type CandidatePanelRow,
   type IntegrityAssessment,
@@ -144,6 +145,63 @@ function MatchCell({
 }
 
 /**
+ * The defence column.
+ *
+ * The one that turns the AI-use column beside it from a statistic into a
+ * judgement. "62% agent" says how much of the code came from an assistant;
+ * it says nothing about whether the person who submitted it understood a
+ * line of it. This says that.
+ *
+ * Five states, and collapsing any pair of them would mislead a reviewer who
+ * is deciding about a person:
+ *
+ *   not required  -- the assessment never asked. Nothing to report.
+ *   not applicable -- it asked, but there was no substantial code to ask about.
+ *   pending       -- asked, and they have not finished. Not a refusal.
+ *   skipped       -- asked, and they declined. A finding.
+ *   a score       -- they answered.
+ *
+ * Two numbers, not one. The first is how well they explained it; the second
+ * is whether the explanation described the code they actually submitted. A
+ * high first and a low second is the specific pattern worth looking at --
+ * a fluent, sensible account of something that is not what is on the page.
+ */
+function DefenceCell({ defence }: { defence?: DefenceSummary }) {
+  if (!defence || !defence.required) {
+    return (
+      <span className="text-[var(--text-muted)]" title="This assessment did not ask for a defence">
+        —
+      </span>
+    );
+  }
+  if (defence.status === "not_applicable") {
+    return <span className="text-[var(--text-muted)]">Nothing to defend</span>;
+  }
+  if (defence.status === "pending") {
+    return <span className="text-[var(--text-muted)]">Not done</span>;
+  }
+  if (defence.status === "skipped") {
+    return <span className="text-[var(--warning)]">Skipped</span>;
+  }
+  if (defence.defence_score === null) {
+    return <span className="text-[var(--text-muted)]">Not graded</span>;
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <MessageSquare size={14} className="text-[var(--text-muted)]" aria-hidden />
+      <span className={cn("font-mono", scoreColor(defence.defence_score))}>
+        {Math.round(defence.defence_score)}
+      </span>
+      {defence.grounding_concern && (
+        <span className="text-xs text-[var(--warning)]" title="The explanation did not match the submitted code">
+          off-code
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * The integrity column.
  *
  * It used to print the sum of every proctoring event -- "6 flags" -- which
@@ -249,6 +307,7 @@ export default function RecruiterPanel() {
                 <th className="px-5 py-3 font-medium">Integrity</th>
                 <th className="px-5 py-3 font-medium">AI use</th>
                 <th className="px-5 py-3 font-medium">Matches</th>
+                <th className="px-5 py-3 font-medium">Defence</th>
                 <th className="px-5 py-3 font-medium">Verdict</th>
                 <th className="px-5 py-3" />
               </tr>
@@ -270,6 +329,9 @@ export default function RecruiterPanel() {
                     </td>
                     <td className="px-5 py-3.5">
                       <MatchCell match={r.similarity} compared={r.compared} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <DefenceCell defence={r.defence} />
                     </td>
                     <td className="px-5 py-3.5 capitalize text-[var(--text-secondary)]">
                       {r.verdict?.replace("_", " ")}
@@ -367,6 +429,117 @@ export default function RecruiterPanel() {
                 <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
                   A flag is a reason to look, not a finding. Every signal here has an innocent
                   explanation, and none of this affects the score.
+                </p>
+              </div>
+            )}
+
+            {/* Could they account for what they submitted?
+                The measurement the rest of this drawer exists to be read
+                against. Every answer is printed in full under its score,
+                because "48/100 for explaining their own code" with nothing
+                beneath it is a judgement a reviewer cannot check -- and
+                this is the one signal here that is about what a person
+                said rather than what a browser recorded. */}
+            {detail.defence?.required && (
+              <div className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+                <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  Explaining their own code
+                </p>
+
+                {detail.defence.status === "not_applicable" ? (
+                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                    There was no substantial code to ask about.
+                  </p>
+                ) : detail.defence.status === "pending" ? (
+                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                    Asked, not completed. They may have closed the tab — this is not a
+                    refusal.
+                  </p>
+                ) : detail.defence.status === "skipped" ? (
+                  <p className="mt-2 text-sm text-[var(--warning)]">
+                    Declined to explain their code.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mt-2 text-sm text-[var(--text)]">
+                      <span className={cn("font-mono font-semibold", scoreColor(detail.defence.defence_score))}>
+                        {detail.defence.defence_score === null
+                          ? "—"
+                          : Math.round(detail.defence.defence_score)}
+                      </span>{" "}
+                      for the explanation
+                      {detail.defence.grounding_score !== null && (
+                        <>
+                          {" · "}
+                          <span
+                            className={cn(
+                              "font-mono font-semibold",
+                              detail.defence.grounding_concern
+                                ? "text-[var(--warning)]"
+                                : "text-[var(--text-secondary)]",
+                            )}
+                          >
+                            {Math.round(detail.defence.grounding_score)}
+                          </span>{" "}
+                          for matching the code they submitted
+                        </>
+                      )}
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      {detail.defence.answered} of {detail.defence.asked} answered
+                      {detail.defence.late ? " · submitted after the window closed" : ""}
+                      {detail.defence.used_fallback_questions
+                        ? " · some questions were generic rather than written from their code"
+                        : ""}
+                    </p>
+
+                    {detail.defence.grounding_concern && (
+                      <p className="mt-2.5 text-sm leading-relaxed text-[var(--warning)]">
+                        Their explanation did not describe the code they submitted. Read the
+                        answers below before reading anything into it — nerves, a second
+                        language and a poor transcript all look like this.
+                      </p>
+                    )}
+
+                    {(detail.defence.results ?? []).map((r: any, i: number) => (
+                      <div key={i} className="mt-3 border-t border-[var(--border)] pt-2.5">
+                        <p className="text-sm text-[var(--text)]">{r.question}</p>
+                        {r.looking_for && (
+                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                            Looking for: {r.looking_for}
+                          </p>
+                        )}
+                        {r.answered ? (
+                          <>
+                            <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">
+                              “{r.answer}”
+                            </p>
+                            <p className="mt-1 text-xs text-[var(--text-muted)]">
+                              {r.technical === null ? "Not graded" : `${Math.round(r.technical)}/100`}
+                              {r.grounding !== null && r.grounding !== undefined
+                                ? ` · grounding ${Math.round(r.grounding)}/100`
+                                : ""}
+                              {r.channel ? ` · ${r.channel}` : ""}
+                            </p>
+                            {(r.contradictions ?? []).map((c: string, j: number) => (
+                              <p key={j} className="mt-1 text-xs text-[var(--warning)]">
+                                {c}
+                              </p>
+                            ))}
+                          </>
+                        ) : (
+                          <p className="mt-1.5 text-sm text-[var(--text-muted)]">Not answered.</p>
+                        )}
+                      </div>
+                    ))}
+                  </>
+                )}
+
+                <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                  Questions were written from the code they submitted, so they could not be
+                  prepared for. None of this affects the assessment score, and none of it
+                  feeds the integrity reading above — not being able to explain your work is
+                  a competence signal, not a dishonesty one.
                 </p>
               </div>
             )}
