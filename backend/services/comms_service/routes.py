@@ -22,6 +22,7 @@ from models.platform_schemas import (
 )
 from services.auth_service.dependencies import get_employer_user
 from services.assist_service.summary import summarise_attempt
+from services.proctoring_service import similarity as sim
 from services.proctoring_service.suspicion import score_integrity
 from services.comms_service.mailer import (
     invite_email,
@@ -52,6 +53,72 @@ class SendInviteRequest(BaseModel):
 # =============================================================================
 # Recruiter Decision Panel
 # =============================================================================
+
+def _starters_of(assessment: Optional[dict]) -> dict:
+    """question_id -> the starter code the employer supplied, if any.
+
+    Subtracted from every submission before anything is compared. Without
+    it the employer who wrote the most scaffolding sees the most collusion.
+    """
+    out = {}
+    for section in (assessment or {}).get("sections") or []:
+        for question in section.get("questions") or []:
+            starter = question.get("starter_code") or {}
+            if isinstance(starter, dict) and starter:
+                # Whichever language the author wrote one in; they are the
+                # same program and the tokeniser normalises most of the
+                # difference anyway.
+                out[question.get("id")] = next(iter(starter.values()))
+    return out
+
+
+def _coding_submissions(attempts, assistant_available: bool):
+    """Every submitted coding answer across a cohort, as comparable units."""
+    out = []
+    for attempt in attempts:
+        for answer in attempt.get("answers") or []:
+            if not isinstance(answer, dict):
+                continue
+            code = (answer.get("code") or "").strip()
+            if not code:
+                continue
+            out.append(
+                sim.Submission(
+                    attempt_id=attempt["id"],
+                    question_id=answer.get("question_id"),
+                    code=code,
+                    language=answer.get("language") or "python",
+                    assistant_available=assistant_available,
+                )
+            )
+    return out
+
+
+def _cohort_similarity(attempts, assessment: Optional[dict]):
+    """Compare a whole assessment's submissions against each other.
+
+    Returns None when there is nothing to say -- fewer than two coding
+    submissions, or a storage problem. None and "no matches" are different
+    answers and the panel renders them differently: one means nobody was
+    compared, the other means everybody was and nothing turned up.
+
+    Comparison is per-assessment by nature: two answers to two different
+    problems have nothing to say about each other. That is why the panel
+    computes this only when it is filtered to one assessment, and not as a
+    performance compromise.
+    """
+    submissions = _coding_submissions(
+        attempts, bool(_assistant_offered(assessment))
+    )
+    if len(submissions) < 2:
+        return None
+    try:
+        return sim.compare_cohort(submissions, _starters_of(assessment))
+    except Exception:  # noqa: BLE001
+        # A failure here must not take the panel down. It is one column.
+        logger.exception("Could not compare submissions for an assessment")
+        return None
+
 
 def _assistant_offered(assessment: Optional[dict]) -> Optional[bool]:
     """Did this assessment offer the assistant?
@@ -84,6 +151,19 @@ async def list_candidates(
     # and a panel of fifty attempts usually spans two or three assessments.
     assessment_cache: dict = {}
 
+    # Cross-submission similarity, computed once for the whole cohort.
+    #
+    # Only when the panel is filtered to one assessment. Not a performance
+    # dodge: comparing a candidate's answer to one problem against another
+    # candidate's answer to a DIFFERENT problem is meaningless, so an
+    # unfiltered panel spanning three assessments has no cohort to compare
+    # within. The UI says "pick an assessment" rather than showing a column
+    # of dashes that look like clean results.
+    cohort = None
+    if assessment_id:
+        assessment_cache[assessment_id] = await repo.get(ASSESSMENTS, assessment_id)
+        cohort = _cohort_similarity(attempts, assessment_cache[assessment_id])
+
     panel = []
     for att in attempts:
         decision = await repo.get(DECISIONS, att["id"])
@@ -93,9 +173,11 @@ async def list_candidates(
             assessment_cache[assessment_id] = await repo.get(ASSESSMENTS, assessment_id)
         assessment = assessment_cache[assessment_id]
 
+        best_match = cohort.max_for(att["id"]) if cohort else None
         integrity = score_integrity(
             att.get("proctoring_summary", {}),
             (assessment or {}).get("permissions"),
+            similarity=best_match.to_dict() if best_match else None,
         )
 
         # The list view gets the share and nothing else. Per-question
@@ -134,6 +216,10 @@ async def list_candidates(
                     "overall_agent_share": ai_summary["overall_agent_share"],
                     "notable": ai_summary["notable"],
                 },
+                # None means no comparison was run (an unfiltered panel,
+                # or a cohort of one). Absent is not the same as clean.
+                "similarity": best_match.to_dict() if best_match else None,
+                "compared": cohort is not None,
                 "expired": att.get("expired", False),
                 "submitted_at": att.get("submitted_at"),
                 "verdict": (decision or {}).get("verdict", RecruiterVerdict.PENDING.value),
@@ -163,6 +249,26 @@ async def candidate_detail(
         logger.exception("Could not read the assistant log for attempt %s", attempt_id)
         ai_turns = []
     decision = await repo.get(DECISIONS, attempt_id)
+
+    # The drawer compares this attempt against the rest of its assessment.
+    # It has to load the cohort to do so -- there is no such thing as the
+    # similarity of one submission on its own.
+    cohort = None
+    try:
+        # org_id as well as assessment_id. An assessment belongs to one
+        # org so this should be redundant -- but a match names the other
+        # attempt's id, and a cross-org leak through this column would be
+        # a leak through a feature whose whole job is to point at other
+        # people's submissions.
+        siblings = await repo.find(
+            ATTEMPTS,
+            where={"assessment_id": att["assessment_id"], "org_id": user.org_id},
+        )
+        cohort = _cohort_similarity(siblings, assessment)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not load the cohort for attempt %s", attempt_id)
+    best_match = cohort.max_for(attempt_id) if cohort else None
+
     return {
         "attempt": att,
         "events": events,
@@ -174,7 +280,20 @@ async def candidate_detail(
         "integrity": score_integrity(
             att.get("proctoring_summary", {}),
             (assessment or {}).get("permissions"),
+            similarity=best_match.to_dict() if best_match else None,
         ).to_dict(),
+        # Every reportable match for this attempt, not just the strongest,
+        # because a candidate matching three others is a different
+        # situation from one matching one.
+        "similarity": {
+            "compared": cohort is not None,
+            "matches": [
+                m.to_dict() for m in (cohort.matches if cohort else [])
+                if m.attempt_id == attempt_id
+            ],
+            "cohort_size": cohort.compared if cohort else 0,
+            "truncated": bool(cohort and cohort.truncated),
+        },
         # Assistant use and code attribution. A different question from
         # integrity: not "was anything suspicious" but "how much of this did
         # they write". Using an agent is permitted, so this is a share with

@@ -134,6 +134,26 @@ RULES: Dict[str, SignalRule] = {
     ),
 }
 
+#: Weight of a confirmed match with another submission.
+#:
+#: Not in RULES, on purpose. Everything there is a count of events on one
+#: attempt; this is a continuous measure over a PAIR, it has no saturation,
+#: and attributing it to one of the two is arbitrary -- nothing here knows
+#: which of them copied. It is passed in separately and contributes
+#: separately, and the panel names the other attempt.
+#:
+#: 45 is below `multi_face_detected` (35, but saturating at one event) only
+#: in the sense that a single match alone reaches "medium" and not "high".
+#: That is deliberate: a match is a reason to open two files side by side,
+#: not a conclusion, and the thing that turns it into one is a human
+#: reading them.
+SIMILARITY_WEIGHT = 45.0
+
+#: Below this the match is not scored at all. Mirrors similarity.NOTABLE --
+#: the point measured as the weakest true copy. A pair that merely looks
+#: alike contributes nothing.
+SIMILARITY_FLOOR = 0.8
+
 # Thresholds. Deliberately generous at the bottom: one stray tab switch must
 # not put a label on anybody.
 LEVEL_LOW = 10
@@ -224,22 +244,64 @@ def _monitoring_enabled(permissions: Optional[dict]) -> bool:
     )
 
 
+def _scoreable_match(similarity: Optional[dict]) -> Optional[dict]:
+    """The match, if it is one this module is willing to put points on.
+
+    Three ways to be ignored, and the third is the important one:
+      * there was no comparison;
+      * the match is below the floor, so it is two people writing the
+        idiomatic answer;
+      * both candidates had the assistant available, which explains an
+        identical answer without either of them knowing the other exists.
+    """
+    if not similarity:
+        return None
+    if similarity.get("assistant_explains"):
+        return None
+    share = similarity.get("similarity")
+    if not isinstance(share, (int, float)) or share < SIMILARITY_FLOOR:
+        return None
+    return similarity
+
+
 def score_integrity(
     summary: Optional[Dict[str, int]],
     permissions: Optional[dict] = None,
+    similarity: Optional[dict] = None,
 ) -> SuspicionResult:
     """Turn a count-per-event-type into a weighted, explained assessment.
 
     `summary` is the aggregate already stored on the attempt
     (proctoring_summary), so this costs nothing extra to compute and works
     for attempts recorded before this module existed.
+
+    `similarity` is this attempt's strongest match against another
+    submission, as `similarity.Match.to_dict()`, or None when no comparison
+    was run. It is the one signal here that is not a browser event, and the
+    only one that can raise a score on an assessment with no proctoring at
+    all -- comparing two files needs no camera.
+
+    A match the assistant explains contributes NOTHING. Two candidates who
+    both asked an agent for the same problem get back the same code without
+    having met, and on an assessment that permits the assistant that is the
+    expected outcome. Scoring it would penalise candidates for using a tool
+    they were told they could use, and would do it invisibly, inside a
+    number labelled "integrity".
     """
     counts = {k: int(v) for k, v in (summary or {}).items() if isinstance(v, (int, float)) and v > 0}
+
+    scored_match = _scoreable_match(similarity)
 
     monitored = _monitoring_enabled(permissions)
     # Events we actually received prove monitoring was on, whatever the
     # stored permissions say -- an assessment may have been edited since.
     if counts:
+        monitored = True
+    # A cross-submission comparison needs no permission and no camera. An
+    # assessment with every guardrail off can still produce this one, and
+    # reporting "not assessed" next to a confirmed match would be the worst
+    # output in the module.
+    if scored_match is not None:
         monitored = True
 
     if not monitored:
@@ -276,6 +338,33 @@ def score_integrity(
                 type=event_type, count=count, points=points,
                 description=description[0].upper() + description[1:],
                 caveat=rule.caveat,
+            )
+        )
+        total += points
+
+    if scored_match is not None:
+        share = scored_match["similarity"]
+        other = scored_match.get("other_attempt_id") or "another candidate"
+        # Ramped from the floor, not a step. A 0.82 match and a 1.00 match
+        # are different findings, and a cliff at the threshold would make
+        # the score jump on a difference the measure cannot resolve.
+        ramp = (share - SIMILARITY_FLOOR) / (1.0 - SIMILARITY_FLOOR)
+        points = SIMILARITY_WEIGHT * min(1.0, max(0.0, ramp)) ** 0.5
+        contributions.append(
+            Contribution(
+                type="submission_match",
+                count=1,
+                points=points,
+                description=(
+                    f"{round(share * 100)}% of their code matches attempt {other}"
+                ),
+                caveat=(
+                    "Shared starter code and the idiomatic answer are removed "
+                    "before comparing, but convergent solutions to a small "
+                    "problem still look alike. Open both side by side before "
+                    "concluding anything, and note that this cannot say which "
+                    "of the two wrote it first."
+                ),
             )
         )
         total += points

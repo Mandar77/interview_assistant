@@ -8,10 +8,11 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bot, CheckCircle2, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
+import { Bot, CheckCircle2, Copy, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
 import {
   recruiterApi,
   type AiUsage,
+  type SubmissionMatch,
   type CandidatePanelRow,
   type IntegrityAssessment,
 } from "../../api/platform";
@@ -90,6 +91,53 @@ function AiUsageCell({ usage }: { usage?: AiUsage }) {
       <Bot size={14} className="text-[var(--text-muted)]" aria-hidden />
       <span className={usage.notable ? "text-[var(--warning)]" : "text-[var(--text-secondary)]"}>
         {share === null ? `${usage.total_turns} turns` : `${Math.round(share * 100)}% agent`}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The "matches" column.
+ *
+ * Three states, and the first two are easy to confuse to a candidate's
+ * cost:
+ *
+ *   not compared  -- the panel is showing several assessments at once, so
+ *                    there is no cohort. Comparing an answer to one problem
+ *                    against an answer to another says nothing.
+ *   compared, none -- everybody was compared and nothing turned up.
+ *   matched        -- here is who, and how much.
+ *
+ * A dash for the first would read as the second, which is a clean bill of
+ * health nobody earned.
+ */
+function MatchCell({
+  match,
+  compared,
+}: {
+  match?: SubmissionMatch | null;
+  compared?: boolean;
+}) {
+  if (!compared) {
+    return (
+      <span className="text-[var(--text-muted)]" title="Pick one assessment to compare submissions">
+        —
+      </span>
+    );
+  }
+  if (!match) {
+    return <span className="text-[var(--text-secondary)]">No match</span>;
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Copy size={14} className="text-[var(--text-muted)]" aria-hidden />
+      <span
+        className={
+          match.notable ? "text-[var(--warning)]" : "text-[var(--text-secondary)]"
+        }
+      >
+        {Math.round(match.similarity * 100)}%
+        {match.assistant_explains ? " (assistant)" : ""}
       </span>
     </span>
   );
@@ -200,6 +248,7 @@ export default function RecruiterPanel() {
                 <th className="px-5 py-3 font-medium">Score</th>
                 <th className="px-5 py-3 font-medium">Integrity</th>
                 <th className="px-5 py-3 font-medium">AI use</th>
+                <th className="px-5 py-3 font-medium">Matches</th>
                 <th className="px-5 py-3 font-medium">Verdict</th>
                 <th className="px-5 py-3" />
               </tr>
@@ -218,6 +267,9 @@ export default function RecruiterPanel() {
                     </td>
                     <td className="px-5 py-3.5">
                       <AiUsageCell usage={r.ai_usage} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <MatchCell match={r.similarity} compared={r.compared} />
                     </td>
                     <td className="px-5 py-3.5 capitalize text-[var(--text-secondary)]">
                       {r.verdict?.replace("_", " ")}
@@ -324,6 +376,81 @@ export default function RecruiterPanel() {
                 measurement rather than a flag -- and the thing that turns
                 it into a judgement is the defence score above, which asks
                 whether they can account for the code whoever wrote it. */}
+            {/* Cross-submission similarity. The only signal here that is
+                not a browser event, and the only one that can say anything
+                about an assessment with no proctoring at all. It names the
+                other attempt, because "87% match" with nobody named is an
+                accusation a reviewer cannot check. */}
+            {detail.similarity?.compared && (
+              <div className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+                <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  Matches other submissions
+                </p>
+
+                {(detail.similarity.matches ?? []).length === 0 ? (
+                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                    Compared against the rest of this assessment. Nothing matched.
+                  </p>
+                ) : (
+                  (detail.similarity.matches ?? []).map((m: SubmissionMatch) => (
+                    <div key={m.other_attempt_id} className="mt-2.5">
+                      <p className="text-sm text-[var(--text)]">
+                        <span
+                          className={
+                            m.notable
+                              ? "font-semibold text-[var(--warning)]"
+                              : "text-[var(--text)]"
+                          }
+                        >
+                          {Math.round(m.similarity * 100)}%
+                        </span>{" "}
+                        matches attempt{" "}
+                        <span className="font-mono text-xs">{m.other_attempt_id}</span>
+                        {m.question_id ? ` on ${m.question_id}` : ""}.
+                      </p>
+                      {m.assistant_explains && (
+                        // The distinction that matters most on an
+                        // AI-permitted assessment. Two people who both
+                        // asked an agent get the same answer back without
+                        // having met, and this must not be read as
+                        // collusion.
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                          Both candidates had the assistant available. An agent gives
+                          the same answer to the same question, so this is the expected
+                          result and is not counted towards integrity.
+                        </p>
+                      )}
+                      {!m.structural && (
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                          One of the two could not be parsed, so this compares tokens
+                          rather than structure. Treat it as weaker evidence.
+                        </p>
+                      )}
+                    </div>
+                  ))
+                )}
+
+                {detail.similarity.baseline_applied === false && (
+                  // Below five submissions there is no sample to learn
+                  // "the idiomatic answer" from, so only near-identical
+                  // pairs are reportable. Saying nothing here would let
+                  // "no match" read as a clean result.
+                  <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-muted)]">
+                    Fewer than five submissions, so there is no way to tell which parts
+                    are just the obvious answer. Only near-identical pairs are reported
+                    — a partial copy would not show here.
+                  </p>
+                )}
+
+                <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                  Starter code and whatever most of the cohort wrote anyway are removed
+                  before comparing, and renaming variables does not lower it. It still
+                  cannot tell convergent solutions from copied ones, and it cannot say
+                  which of the two wrote it first. Open both before concluding anything.
+                </p>
+              </div>
+            )}
+
             {detail.ai_usage?.available && (
               <div className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
                 <div className="flex items-baseline justify-between">
