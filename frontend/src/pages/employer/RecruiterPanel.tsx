@@ -6,19 +6,31 @@
  * for per-question scoring, the proctoring timeline, and verdict actions.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bot, CheckCircle2, Copy, MessageSquare, ShieldAlert, ShieldQuestion, Users } from "lucide-react";
 import {
+  ArrowDown,
+  ArrowUp,
+  Bot,
+  CheckCircle2,
+  Copy,
+  MessageSquare,
+  ShieldAlert,
+  ShieldQuestion,
+  Users,
+} from "lucide-react";
+import {
+  assessmentApi,
   recruiterApi,
   type AiUsage,
+  type Assessment,
   type DefenceSummary,
   type SubmissionMatch,
   type CandidatePanelRow,
   type IntegrityAssessment,
 } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
-import { Button, EmptyState, Skeleton } from "../../ui";
+import { Button, EmptyState, Select, Skeleton } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, formatScore, getScoreColor } from "../../lib/utils";
 
@@ -253,18 +265,184 @@ function IntegrityCell({
   );
 }
 
+/* ─────────────────────────── Sorting ─────────────────────────── */
+
+/**
+ * The one rule every sort key here obeys: **unmeasured is not zero.**
+ *
+ * Each of these columns has a state meaning "nobody looked" -- an assessment
+ * with no proctoring, an attempt nobody compared, a defence nobody asked
+ * for. The cells already refuse to render those as a number, because a dash
+ * that reads as 0% is a claim about a candidate made on evidence nobody
+ * collected. Sorting can make exactly the same mistake more quietly: sort
+ * ascending by AI use with `null` coerced to 0 and every unmonitored
+ * candidate rises to the top of a list the recruiter is reading as
+ * "cleanest first".
+ *
+ * So a key is `null` when the signal was not collected, and nulls sink to
+ * the bottom in BOTH directions. They are not the best and not the worst --
+ * they are not on the scale.
+ */
+type SortKey =
+  | "candidate"
+  | "score"
+  | "integrity"
+  | "ai"
+  | "matches"
+  | "defence"
+  | "submitted";
+
+const INTEGRITY_RANK: Record<string, number> = { none: 0, low: 1, medium: 2, high: 3 };
+
+function sortValue(row: CandidatePanelRow, key: SortKey): number | string | null {
+  switch (key) {
+    case "candidate":
+      return row.candidate_username ?? "";
+    case "score":
+      return row.overall_score ?? null;
+    case "integrity":
+      // Not monitored is not clean. It is the state the old panel rendered
+      // as "Clean" and sent recruiters to the wrong conclusion.
+      return row.integrity?.assessed ? INTEGRITY_RANK[row.integrity.level] ?? null : null;
+    case "ai": {
+      const usage = row.ai_usage;
+      if (!usage?.available) return null;        // never offered
+      if (!usage.used) return 0;                 // offered and declined: a real zero
+      // Used, but the share could not be computed. Known-to-have-used with
+      // an unknown amount is genuinely unmeasured on this scale, so it
+      // sinks rather than being guessed at either end.
+      return usage.overall_agent_share ?? null;
+    }
+    case "matches":
+      if (!row.compared) return null;            // no cohort to compare within
+      return row.similarity ? row.similarity.similarity : 0;
+    case "defence": {
+      const d = row.defence;
+      if (!d?.required || d.status !== "completed") return null;
+      return d.defence_score;
+    }
+    case "submitted":
+      return row.submitted_at ? Date.parse(row.submitted_at) : null;
+  }
+}
+
+function sortRows(rows: CandidatePanelRow[], key: SortKey, desc: boolean) {
+  // Copied, not sorted in place: the fetched array is state, and mutating
+  // it means React cannot tell the order changed.
+  return [...rows].sort((a, b) => {
+    const left = sortValue(a, key);
+    const right = sortValue(b, key);
+    if (left === null && right === null) return 0;
+    if (left === null) return 1;                 // nulls last, both directions
+    if (right === null) return -1;
+    const cmp =
+      typeof left === "string" && typeof right === "string"
+        ? left.localeCompare(right)
+        : (left as number) - (right as number);
+    return desc ? -cmp : cmp;
+  });
+}
+
+/** A column header that sorts. Announces its state to a screen reader. */
+function SortableHeader({
+  label,
+  column,
+  active,
+  desc,
+  onSort,
+  className = "",
+}: {
+  label: string;
+  column: SortKey;
+  active: boolean;
+  desc: boolean;
+  onSort: (column: SortKey) => void;
+  className?: string;
+}) {
+  return (
+    <th
+      className={cn("px-5 py-3 font-medium", className)}
+      aria-sort={active ? (desc ? "descending" : "ascending") : "none"}
+    >
+      <button
+        onClick={() => onSort(column)}
+        className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-[var(--text)]"
+      >
+        {label}
+        {active &&
+          (desc ? <ArrowDown size={12} aria-hidden /> : <ArrowUp size={12} aria-hidden />)}
+      </button>
+    </th>
+  );
+}
+
 export default function RecruiterPanel() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<CandidatePanelRow[]>([]);
+  const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<any | null>(null);
   const [working, setWorking] = useState(false);
 
-  const load = () => {
+  /** Which assessment the panel is scoped to. "" is every assessment. */
+  const [assessmentId, setAssessmentId] = useState("");
+  const [autoScoped, setAutoScoped] = useState(false);
+
+  const [sortKey, setSortKey] = useState<SortKey>("submitted");
+  // Newest first. A review queue is read from the top, and the server
+  // returns these oldest-first.
+  const [sortDesc, setSortDesc] = useState(true);
+
+  const load = (scope = assessmentId) => {
     setLoading(true);
-    recruiterApi.candidates().then(setRows).finally(() => setLoading(false));
+    recruiterApi
+      .candidates(scope || undefined)
+      .then(setRows)
+      .finally(() => setLoading(false));
   };
-  useEffect(load, []);
+
+  useEffect(() => {
+    load(assessmentId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assessmentId]);
+
+  // The assessment list is only needed for the selector, so a failure to
+  // load it costs the filter and not the panel.
+  useEffect(() => {
+    assessmentApi.list().then(setAssessments).catch(() => {});
+  }, []);
+
+  /**
+   * Scope to the only assessment in play, once.
+   *
+   * Cross-submission similarity is computed per assessment -- comparing an
+   * answer to one problem against an answer to another says nothing -- so an
+   * unscoped panel has no cohort and the Matches column is switched off. When
+   * every row already belongs to one assessment, "All" and that assessment
+   * are the same view, and leaving the column off is a feature withheld for
+   * no reason. For a while this was the whole product: the column shipped,
+   * the panel never passed an assessment id, and there was no selector, so
+   * it rendered a dash for everybody forever.
+   *
+   * Once only, and never over a choice the recruiter has made.
+   */
+  useEffect(() => {
+    if (autoScoped || assessmentId || loading) return;
+    const distinct = [...new Set(rows.map((r) => r.assessment_id).filter(Boolean))];
+    if (distinct.length === 1) {
+      setAutoScoped(true);
+      setAssessmentId(distinct[0]);
+    }
+  }, [rows, assessmentId, autoScoped, loading]);
+
+  const sorted = useMemo(() => sortRows(rows, sortKey, sortDesc), [rows, sortKey, sortDesc]);
+
+  const onSort = (column: SortKey) => {
+    if (column === sortKey) return setSortDesc((d) => !d);
+    setSortKey(column);
+    // Names read naturally A-Z; every other column is most-interesting-first.
+    setSortDesc(column !== "candidate");
+  };
 
   const openDetail = async (attemptId: string) => setDetail(await recruiterApi.candidateDetail(attemptId));
 
@@ -274,7 +452,7 @@ export default function RecruiterPanel() {
       await recruiterApi.decision(attemptId, verdict, undefined, verdict !== "schedule_live");
       if (verdict === "schedule_live") return navigate("/employer/scheduler", { state: { attemptId } });
       setDetail(null);
-      load();
+      load();  // same scope: a verdict must not silently widen the view
     } finally {
       setWorking(false);
     }
@@ -283,9 +461,45 @@ export default function RecruiterPanel() {
   return (
     <AppShell nav={EMPLOYER_NAV} title="Recruiter Panel">
       <h1 className="mb-1 text-2xl font-semibold tracking-tight text-[var(--text)]">Candidates</h1>
-      <p className="mb-6 text-sm text-[var(--text-muted)]">
+      <p className="mb-4 text-sm text-[var(--text-muted)]">
         Review submitted attempts, inspect proctoring flags, and make a decision.
       </p>
+
+      {/* Scoping to one assessment is not only a filter.
+          Submissions can only be compared against each other within one
+          assessment, so this control is what switches the Matches column on.
+          It says so, rather than leaving a recruiter to discover that a
+          column of dashes was a setting and not a result. */}
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <label
+          htmlFor="assessment-filter"
+          className="text-xs uppercase tracking-wide text-[var(--text-muted)]"
+        >
+          Assessment
+        </label>
+        <Select
+          id="assessment-filter"
+          className="w-auto min-w-56"
+          value={assessmentId}
+          onChange={(e) => {
+            // A deliberate choice, so stop trying to pick one for them.
+            setAutoScoped(true);
+            setAssessmentId(e.target.value);
+          }}
+        >
+          <option value="">All assessments</option>
+          {assessments.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.title}
+            </option>
+          ))}
+        </Select>
+        {!assessmentId && (
+          <span className="text-xs text-[var(--text-muted)]">
+            Pick one to compare submissions against each other.
+          </span>
+        )}
+      </div>
 
       {loading ? (
         <div className="space-y-2">
@@ -294,26 +508,50 @@ export default function RecruiterPanel() {
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<Users size={22} />}
-          title="No submissions yet"
-          description="When candidates complete an assigned assessment, they'll appear here for review."
+          title={assessmentId ? "No submissions for this assessment" : "No submissions yet"}
+          description={
+            // An empty panel because of a filter and an empty panel because
+            // nobody has finished anything are different situations, and the
+            // first one has an action attached to it.
+            assessmentId
+              ? "Nobody has completed this one yet. Choose another assessment, or All, above."
+              : "When candidates complete an assigned assessment, they'll appear here for review."
+          }
         />
       ) : (
         <div className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
-                <th className="px-5 py-3 font-medium">Candidate</th>
-                <th className="px-5 py-3 font-medium">Score</th>
-                <th className="px-5 py-3 font-medium">Integrity</th>
-                <th className="px-5 py-3 font-medium">AI use</th>
-                <th className="px-5 py-3 font-medium">Matches</th>
-                <th className="px-5 py-3 font-medium">Defence</th>
+                {(
+                  [
+                    ["Candidate", "candidate"],
+                    ["Score", "score"],
+                    ["Integrity", "integrity"],
+                    ["AI use", "ai"],
+                    ["Matches", "matches"],
+                    ["Defence", "defence"],
+                    ["Submitted", "submitted"],
+                  ] as [string, SortKey][]
+                ).map(([label, column]) => (
+                  <SortableHeader
+                    key={column}
+                    label={label}
+                    column={column}
+                    active={sortKey === column}
+                    desc={sortDesc}
+                    onSort={onSort}
+                  />
+                ))}
+                {/* Not sortable: a verdict is a handful of categories with
+                    no order between them, and sorting by it would only ever
+                    be a crude filter for "pending". */}
                 <th className="px-5 py-3 font-medium">Verdict</th>
                 <th className="px-5 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
-              {rows.map((r) => {
+              {sorted.map((r) => {
                 const flags = Object.values(r.proctoring_summary || {}).reduce((a, b) => a + b, 0);
                 return (
                   <tr key={r.attempt_id} className="transition-colors hover:bg-[var(--surface-2)]">
@@ -332,6 +570,9 @@ export default function RecruiterPanel() {
                     </td>
                     <td className="px-5 py-3.5">
                       <DefenceCell defence={r.defence} />
+                    </td>
+                    <td className="px-5 py-3.5 text-[var(--text-secondary)]">
+                      {r.submitted_at ? new Date(r.submitted_at).toLocaleDateString() : "—"}
                     </td>
                     <td className="px-5 py-3.5 capitalize text-[var(--text-secondary)]">
                       {r.verdict?.replace("_", " ")}
@@ -359,7 +600,12 @@ export default function RecruiterPanel() {
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-[var(--text)]">{detail.attempt.candidate_username}</h2>
-                <p className="text-sm text-[var(--text-muted)]">{detail.assessment_title}</p>
+                <p
+                  className="text-sm text-[var(--text-muted)]"
+                  data-testid="drawer-assessment"
+                >
+                  {detail.assessment_title}
+                </p>
               </div>
               <button onClick={() => setDetail(null)} className="rounded-[var(--radius-control)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]">
                 ✕
