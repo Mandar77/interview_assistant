@@ -81,6 +81,17 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ATS_WEBHOOK_SECRET",),
         description="HMAC secret the ATS sender shares with this receiver.",
     )
+    # Shared secret for the maintenance sweeps under /internal/cron.
+    #
+    # Unset disables those endpoints entirely rather than leaving them open.
+    # They mutate candidate records and trigger scoring, so the failure mode
+    # of the alternative is "anyone on the internet can close every live
+    # attempt". Fail closed.
+    cron_secret: str = Field(
+        default="",
+        validation_alias=AliasChoices("CRON_SECRET",),
+        description="Shared secret the external cron presents to /internal/cron/*.",
+    )
     # Optional error tracking. Unset means Sentry is never imported and
     # nothing is sent -- see utils/error_tracking.py.
     sentry_dsn: str = Field(

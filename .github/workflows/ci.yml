@@ -183,6 +183,16 @@ jobs:
         working-directory: backend
         run: python tests/test_recruiter_routes.py
 
+      # Expiry was lazy, so an attempt nobody returned to sat at "started"
+      # for ever and its autosaved work was never scored. The sweep is an
+      # endpoint rather than a background task because the container is
+      # frozen between requests. These hold that it refuses to run without
+      # a secret, closes from the autosave down the same path a late manual
+      # submit uses, and never touches an attempt still in its window.
+      - name: Expiry sweep tests
+        working-directory: backend
+        run: python tests/test_expiry_sweep.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
