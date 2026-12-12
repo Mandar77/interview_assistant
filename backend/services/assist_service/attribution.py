@@ -45,7 +45,20 @@ from typing import Iterable, List
 #: score that has nothing to do with provenance.
 MIN_SIGNIFICANT_CHARS = 8
 
-_COMMENT = re.compile(r"(#|//).*$")
+# No `$`, on purpose.
+#
+# CodeQL flagged `(#|//).*$` as py/polynomial-redos over attacker-controlled
+# input, which this is: candidate code, up to 50 KB. Measured, it was linear
+# -- 50,000 "#" in one line takes 0.09 ms -- because _normalise runs per line
+# from splitlines(), so `$` always matches at end-of-string and `.*` never
+# backtracks. The analyser cannot see that the input is always a single line.
+#
+# The alert is therefore a false positive, and the `$` is still worth
+# removing: `.` excludes newlines so greedy `.*` reaches end-of-line on its
+# own, which makes this identical here, unambiguously linear, and strictly
+# more correct if anyone ever passes a multi-line string -- where `$` would
+# fail mid-string and backtrack, which is exactly the quadratic case.
+_COMMENT = re.compile(r"(#|//).*")
 _WS = re.compile(r"\s+")
 
 
