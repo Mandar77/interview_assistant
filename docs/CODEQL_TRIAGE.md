@@ -183,3 +183,38 @@ change that removes the argument is better than winning it.
 fully interpolated message, and since the previous update it does so in
 **both** formatters rather than only the JSON one. CodeQL cannot see a
 sanitiser that runs in the formatter.
+
+---
+
+## Update, 12 December 2026 (second) — the defence stage, 2 new alerts
+
+Open count before this PR: **25**, down from 69 — the backlog in this
+document has been worked through.
+
+### `py/log-injection` x2 — false positive, twice over
+
+`proctoring_service/routes.py:612` and `:657`, both logging `req.attempt_id`
+when a defence is generated and when it is graded.
+
+Two independent reasons this is not the vulnerability the rule describes,
+and the second is the stronger one:
+
+1. **The sanitiser runs in the formatter.** Same as the forty-two already
+   triaged above: `redact()` strips `\r\n`, the C0 controls, `\x7f` and
+   U+2028/U+2029 from the *fully interpolated* message, in both the JSON
+   formatter and the readable one. A newline cannot forge a log entry.
+   CodeQL cannot see this because the sanitiser is ours and runs after the
+   call site.
+
+2. **The value already survived a primary-key lookup.** Both lines sit
+   downstream of `owned_attempt()`, which fetches the attempt by this id and
+   raises 404 if there is no such row. By the time either line runs, the
+   string is a server-generated attempt id that exists in storage and belongs
+   to the caller. There is no path by which arbitrary text reaches them.
+
+Reaching these lines at all requires an authenticated candidate, their own
+submitted attempt, and an assessment that asked for a defence.
+
+### `py/partial-ssrf` — unchanged
+
+`db/sql_repository.py:105`, already triaged above. Not touched by this PR.

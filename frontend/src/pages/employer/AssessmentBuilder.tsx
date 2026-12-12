@@ -66,6 +66,27 @@ export default function AssessmentBuilder() {
   const togglePermission = (key: keyof AssessmentPermissions) =>
     patch({ permissions: { ...assessment.permissions, [key]: !assessment.permissions[key] } });
 
+  /**
+   * Turning the assistant on turns the defence on with it.
+   *
+   * Not a hidden coupling: it flips a switch the author can see, sitting
+   * right below, and can flip back. Permitting an agent without asking
+   * anyone to account for what it wrote leaves the assessment reporting AI
+   * usage and judging nothing -- which is the default every competitor
+   * already ships, and not the one to land on by accident. Turning the
+   * assistant back off leaves the defence where the author put it.
+   */
+  const enableAssistant = () => {
+    const on = !assessment.permissions.allow_ai_assistant;
+    patch({
+      permissions: {
+        ...assessment.permissions,
+        allow_ai_assistant: on,
+        require_code_defence: on || !!assessment.permissions.require_code_defence,
+      },
+    });
+  };
+
   const generate = async () => {
     if (jd.trim().length < 50) {
       alert("Job description must be at least 50 characters.");
@@ -314,7 +335,7 @@ export default function AssessmentBuilder() {
             </div>
             <div className="px-5 py-4">
               <button
-                onClick={() => togglePermission("allow_ai_assistant")}
+                onClick={enableAssistant}
                 className="flex w-full items-center justify-between text-left"
               >
                 <div className="pr-4">
@@ -351,9 +372,8 @@ export default function AssessmentBuilder() {
                 {assessment.permissions.allow_ai_assistant ? (
                   <>
                     You are measuring whether a candidate can direct an assistant and
-                    account for what it produces. Every message is recorded, the panel
-                    reports how much of their code came from the agent, and they are
-                    asked to explain it out loud.
+                    account for what it produces. Every message is recorded and the panel
+                    reports how much of their code came from the agent.
                   </>
                 ) : (
                   <>
@@ -363,6 +383,65 @@ export default function AssessmentBuilder() {
                   </>
                 )}
               </p>
+
+              {/* The second half, and the half that does the measuring.
+                  Its own switch rather than a behaviour folded into the one
+                  above: an unaided screen can ask people to account for
+                  their work too, and a stage the author cannot see is a
+                  stage they cannot turn off when it does not suit them. */}
+              <div className="mt-4 border-t border-[var(--border)] pt-4">
+                <button
+                  onClick={() => togglePermission("require_code_defence")}
+                  className="flex w-full items-center justify-between text-left"
+                >
+                  <div className="pr-4">
+                    <p className="text-sm font-medium text-[var(--text)]">
+                      Ask them to explain their code
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-muted)]">
+                      After submitting, spoken or typed, graded against what they wrote.
+                    </p>
+                  </div>
+                  <span
+                    role="switch"
+                    aria-checked={!!assessment.permissions.require_code_defence}
+                    aria-label="Ask them to explain their code"
+                    className={`relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)] transition-colors ${
+                      assessment.permissions.require_code_defence
+                        ? "bg-[var(--accent)]"
+                        : "bg-[var(--surface-3)]"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-4 w-4 rounded-[var(--radius-pill)] bg-white shadow transition-[background-color,border-color,color,box-shadow,transform] ${
+                        assessment.permissions.require_code_defence ? "left-4" : "left-0.5"
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                  {assessment.permissions.require_code_defence ? (
+                    <>
+                      Questions are written from the code they actually submitted, so they
+                      cannot be prepared for, and the answers are checked against that
+                      code. You get a score for the explanation and one for whether it
+                      described their own work.
+                    </>
+                  ) : assessment.permissions.allow_ai_assistant ? (
+                    <>
+                      Without this you will see how much came from the agent and nothing
+                      about whether they understood it — which is the measurement this
+                      format exists for.
+                    </>
+                  ) : (
+                    <>
+                      Turn this on to have candidates account for what they wrote, whether
+                      or not an assistant was involved.
+                    </>
+                  )}
+                </p>
+              </div>
             </div>
           </Card>
 

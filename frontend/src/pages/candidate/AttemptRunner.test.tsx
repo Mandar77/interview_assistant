@@ -29,6 +29,9 @@ const startAttempt = vi.fn();
 const autosave = vi.fn();
 const submit = vi.fn();
 const logEvent = vi.fn();
+const startDefence = vi.fn();
+const submitDefence = vi.fn();
+const skipDefence = vi.fn();
 
 vi.mock("../../api/platform", () => ({
   workspaceApi: {
@@ -36,7 +39,25 @@ vi.mock("../../api/platform", () => ({
     autosave: (...a: unknown[]) => autosave(...a),
     submit: (...a: unknown[]) => submit(...a),
     logEvent: (...a: unknown[]) => logEvent(...a),
+    startDefence: (...a: unknown[]) => startDefence(...a),
+    submitDefence: (...a: unknown[]) => submitDefence(...a),
+    skipDefence: (...a: unknown[]) => skipDefence(...a),
   },
+}));
+
+// The defence stage opens a speech socket on mount. Unmocked it reaches a
+// real WebSocket and the suite tests jsdom's networking rather than this
+// screen.
+vi.mock("../../hooks/useSpeechWebSocket", () => ({
+  useSpeechWebSocket: () => ({
+    isConnected: false,
+    currentQuestionId: null,
+    sendAudioChunk: vi.fn(),
+    startQuestion: vi.fn(),
+    endQuestion: vi.fn(),
+    endSession: vi.fn(),
+    ping: vi.fn(),
+  }),
 }));
 
 // The submitted screen asks what the employer will be told about the
@@ -101,6 +122,14 @@ beforeEach(() => {
   startAttempt.mockResolvedValue(startResponse());
   autosave.mockResolvedValue({ saved_at: new Date().toISOString(), server_now: new Date().toISOString(), seconds_remaining: 1799 });
   submit.mockResolvedValue({ attempt_id: "at1", overall_score: 72, expired: false });
+  // No defence by default: most tests here are about the clock and the
+  // snapshot, and the assessments they use do not ask for one.
+  startDefence.mockResolvedValue({ status: "not_applicable", questions: [] });
+  submitDefence.mockResolvedValue({
+    status: "completed", defence_score: 70, grounding_score: 80,
+    asked: 1, answered: 1, late: false, results: [],
+  });
+  skipDefence.mockResolvedValue({ status: "skipped" });
   // Most tests here are not about the assistant. "Not offered" is the
   // default so the submitted screen renders nothing extra, which is what
   // the assessments in this file actually permit.
@@ -394,5 +423,90 @@ describe("starting", () => {
     await user.click(screen.getByRole("button", { name: /begin assessment/i }));
 
     expect(await screen.findByText(/already been submitted/i)).toBeInTheDocument();
+  });
+});
+
+/**
+ * The defence stage.
+ *
+ * Three pieces of shipped copy -- the builder, the AI-assisted starter
+ * template and the recruiter panel -- told their readers that a candidate
+ * who uses the assistant is then asked to explain the code. On this screen
+ * that did not happen: the component existed and was rendered only by the
+ * practice interview. These are the cases that would have caught it.
+ */
+describe("defending the submitted code", () => {
+  it("runs the defence between submitting and seeing the score", async () => {
+    submit.mockResolvedValue({
+      attempt_id: "at1", overall_score: 72, expired: false, defence_required: true,
+    });
+    startDefence.mockResolvedValue({
+      status: "pending",
+      questions: [
+        {
+          item: 0, index: 0, question_id: "q2",
+          question: "Why reverse in place rather than building a new list?",
+          focus: "design_choice", is_fallback: false,
+        },
+      ],
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+      seconds_remaining: 600,
+      used_fallback_questions: false,
+    });
+
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    expect(await screen.findByText(/Why reverse in place/)).toBeInTheDocument();
+    // The score is not on screen yet. Showing it and then revealing a
+    // further stage would read as a bait and switch.
+    expect(screen.queryByText("72")).not.toBeInTheDocument();
+
+    await user.type(screen.getByTestId("defence-answer"), "In place avoids the copy.");
+    await user.click(screen.getByTestId("defence-finish"));
+
+    expect(await screen.findByText(/Submitted/)).toBeInTheDocument();
+    expect(screen.getByTestId("defence-outcome")).toHaveTextContent(/70\/100/);
+    expect(screen.getByTestId("defence-outcome")).toHaveTextContent(
+      /80\/100 for matching the code you submitted/,
+    );
+  });
+
+  it("goes straight to the score when the assessment did not ask for one", async () => {
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    expect(await screen.findByText("72")).toBeInTheDocument();
+    expect(startDefence).not.toHaveBeenCalled();
+  });
+
+  it("shows the score anyway when the defence is skipped", async () => {
+    submit.mockResolvedValue({
+      attempt_id: "at1", overall_score: 72, expired: false, defence_required: true,
+    });
+    startDefence.mockResolvedValue({
+      status: "pending",
+      questions: [
+        {
+          item: 0, index: 0, question_id: "q2", question: "Why in place?",
+          focus: "design_choice", is_fallback: false,
+        },
+      ],
+      seconds_remaining: 600,
+      used_fallback_questions: false,
+    });
+
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+    await screen.findByText(/Why in place/);
+    await user.click(screen.getByTestId("defence-skip"));
+
+    // Declining the defence must not cost them the result of the
+    // assessment, which was scored and stored before this stage began.
+    expect(await screen.findByText("72")).toBeInTheDocument();
+    expect(screen.queryByTestId("defence-outcome")).not.toBeInTheDocument();
   });
 });

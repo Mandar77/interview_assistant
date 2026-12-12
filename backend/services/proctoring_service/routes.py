@@ -14,9 +14,10 @@ import logging
 from typing import List, Optional
 
 import secrets as _secrets
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from config.settings import settings
 
@@ -30,6 +31,8 @@ from models.platform_schemas import (
     PublicUser,
 )
 from services.auth_service.dependencies import get_current_user
+from services.evaluation_service.rubric_scorer import evaluate_response
+from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service.ownership import owned_attempt as _owned_attempt
 from services.proctoring_service.expiry import (
     DEFAULT_BATCH,
@@ -45,6 +48,8 @@ from services.proctoring_service.timing import (
     seconds_remaining,
     utc_now,
 )
+from services.question_service.defence import generate_defence_questions
+from utils.concurrency import LLM_GATE
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +83,34 @@ class SubmitAttemptRequest(BaseModel):
 class AutosaveRequest(BaseModel):
     attempt_id: str
     answers: List[AnswerSubmission]
+
+
+class DefenceAnswer(BaseModel):
+    """One answer to one defence question, however it was captured.
+
+    `channel` records whether it was spoken and transcribed or typed. The
+    grader does not care -- an explanation is an explanation -- but a
+    reviewer reading a terse answer should be able to tell whether the
+    candidate was talking to a transcriber or typing, and a cohort where
+    everyone fell back to typing says the microphone path is broken.
+    """
+
+    item: int = Field(..., ge=0, le=16)
+    index: int = Field(..., ge=0, le=16)
+    answer: str = Field("", max_length=defence.MAX_ANSWER_CHARS)
+    channel: Optional[str] = Field(None, pattern="^(spoken|typed)$")
+
+
+class DefenceRequest(BaseModel):
+    attempt_id: str
+
+
+class DefenceSubmitRequest(BaseModel):
+    attempt_id: str
+    # Bounded well above MAX_TOTAL_QUESTIONS: extras are ignored by the
+    # grader, which walks the plan, but an unbounded list is still a free
+    # megabyte of request body.
+    answers: List[DefenceAnswer] = Field(default_factory=list, max_length=32)
 
 
 # =============================================================================
@@ -393,6 +426,13 @@ async def submit_attempt(
         "overall_score": result["overall_score"],
         "submitted_at": result["submitted_at"],
         "expired": expired,
+        # Whether there is a defence stage still to come. The client cannot
+        # work this out for itself -- it does not know what counts as a
+        # defensible answer -- and showing the score and then revealing a
+        # further stage would read as a bait and switch.
+        "defence_required": defence.defence_required(
+            (assessment or {}).get("permissions")
+        ),
     }
 
 
@@ -401,7 +441,250 @@ async def get_attempt(attempt_id: str, user: PublicUser = Depends(get_current_us
     """Full attempt detail. Employers see scoring + proctoring; candidates see their own."""
     attempt = await _owned_attempt(attempt_id, user)
     events = await get_repository().find(EVENTS, where={"attempt_id": attempt_id}, order_by="at", descending=False)
+    if user.role == "candidate":
+        # The stored defence carries `looking_for` for every question, which
+        # is the answer key. The endpoint that serves the questions strips
+        # it; this closes the other door into the same field.
+        attempt = defence.redact_for_candidate(attempt)
     return {"attempt": attempt, "events": events}
+
+
+# =============================================================================
+# Defence: accounting for the code you submitted
+# =============================================================================
+#
+# Three endpoints, and the split matters. Generation and grading are separate
+# calls because they happen minutes apart with a human talking in between,
+# and skipping is its own call rather than "submit with nothing in it",
+# because a client that drops its payload would otherwise silently record a
+# deliberate refusal. See services/proctoring_service/attempt_defence.py.
+
+
+async def _defence_attempt(attempt_id: str, user: PublicUser) -> tuple:
+    """The attempt and its assessment, if a defence may be run on it.
+
+    Only the candidate who sat it. An employer may READ any attempt in their
+    org, which is what owned_attempt allows, and that is right for the panel
+    -- but it would also let them generate and answer the defence on
+    somebody else's behalf, which is not a thing that should be possible at
+    all, let alone by accident.
+    """
+    attempt = await _owned_attempt(attempt_id, user)
+    if user.role != "candidate":
+        raise HTTPException(
+            status_code=403, detail="Only the candidate can defend their own work"
+        )
+
+    # After submit, never before: the questions are generated from the final
+    # code, and an LLM round-trip inside the coding window would spend a
+    # candidate's remaining time on a provider's latency.
+    if attempt.get("status") != "submitted":
+        raise HTTPException(
+            status_code=409, detail="Submit your answers before defending them"
+        )
+
+    assessment = await get_repository().get(ASSESSMENTS, attempt.get("assessment_id"))
+    if not defence.defence_required((assessment or {}).get("permissions")):
+        raise HTTPException(
+            status_code=409, detail="This assessment does not include a code defence"
+        )
+    return attempt, assessment
+
+
+def _grade_one(question_text: str, answer_text: str, code: str, language: str):
+    """Grade one spoken-or-typed explanation against the code it explains.
+
+    Supplying reference_code is what turns on the grounding dimension, which
+    is the whole measurement: a fluent, technically sound description of code
+    that is not the code in front of us is exactly what someone who had an
+    agent write it and never read it produces.
+    """
+    result = evaluate_response(
+        session_id="defence",
+        question_id="defence",
+        question_text=question_text,
+        answer_text=answer_text,
+        interview_type="technical",
+        reference_code=code,
+        reference_language=language,
+    )
+    technical = result.engine("technical")
+    grounding = None
+    for dimension in (technical.dimensions if technical else []) or []:
+        if dimension.dimension == "grounding":
+            grounding = dimension
+            break
+    return (
+        technical.score if technical else None,
+        grounding.score if grounding else None,
+        (technical.feedback if technical else "") or "",
+        (grounding.evidence if grounding else []) or [],
+    )
+
+
+def _candidate_view(stored: dict) -> dict:
+    """What the candidate is shown about their own defence.
+
+    Their own per-question feedback, which is the half of this they are
+    entitled to and the half that is worth anything to them -- being told
+    which of your claims did not match your code is the only part of an
+    assessment result that teaches you something. No `looking_for`: that is
+    the answer key, and it stays on the reviewer's side.
+    """
+    return {
+        "status": stored.get("status"),
+        "defence_score": stored.get("defence_score"),
+        "grounding_score": stored.get("grounding_score"),
+        "asked": stored.get("asked"),
+        "answered": stored.get("answered"),
+        "late": bool(stored.get("late")),
+        "results": [
+            {
+                "question": r.get("question"),
+                "focus": r.get("focus"),
+                "answered": r.get("answered"),
+                "technical": r.get("technical"),
+                "grounding": r.get("grounding"),
+                "feedback": r.get("feedback"),
+                "contradictions": r.get("contradictions") or [],
+            }
+            for r in stored.get("results") or []
+        ],
+    }
+
+
+@router.post("/attempts/defence/start", response_model=dict)
+async def start_defence(
+    req: DefenceRequest, user: PublicUser = Depends(get_current_user)
+):
+    """Questions about the code this candidate just submitted.
+
+    Idempotent. A reload mid-defence returns the same questions and the same
+    deadline -- regenerating would hand out a fresh set and a fresh clock to
+    anyone who pressed F5 after reading the hard one, which is a reroll
+    button disguised as a network hiccup.
+    """
+    attempt, assessment = await _defence_attempt(req.attempt_id, user)
+    stored = attempt.get("defence")
+
+    if isinstance(stored, dict) and stored.get("items"):
+        if stored.get("status") != "pending":
+            raise HTTPException(
+                status_code=409, detail="This defence has already been completed"
+            )
+        return {
+            "status": "pending",
+            "questions": defence.public_questions(stored),
+            "expires_at": stored.get("expires_at"),
+            "seconds_remaining": seconds_remaining(stored.get("expires_at")),
+            "used_fallback_questions": bool(stored.get("used_fallback_questions")),
+        }
+
+    now = utc_now()
+    expires = now + timedelta(seconds=defence.DEFENCE_WINDOW_SECONDS)
+    # Scored answers, not the live payload: _finalise stored whichever of the
+    # submission and the last autosave was actually marked, and the defence
+    # has to ask about the code that was scored.
+    with LLM_GATE:
+        plan = defence.build_plan(
+            assessment,
+            attempt.get("answers") or [],
+            generate=generate_defence_questions,
+            now_iso=iso(now),
+            expires_iso=iso(expires),
+        )
+
+    if plan is None:
+        # Nothing substantial enough to ask about -- an MCQ-only assessment,
+        # or coding answers left near-empty. Recorded rather than left blank,
+        # so the panel can say "nothing to defend" instead of "pending"
+        # forever on an attempt nobody will ever come back to.
+        await get_repository().update(
+            ATTEMPTS,
+            req.attempt_id,
+            {"defence": {"status": "not_applicable", "generated_at": iso(now)}},
+        )
+        return {"status": "not_applicable", "questions": []}
+
+    await get_repository().update(ATTEMPTS, req.attempt_id, {"defence": plan})
+    logger.info(
+        "Defence generated for attempt %s: %d questions across %d answers",
+        req.attempt_id,
+        sum(len(i["questions"]) for i in plan["items"]),
+        len(plan["items"]),
+    )
+    return {
+        "status": "pending",
+        "questions": defence.public_questions(plan),
+        "expires_at": plan["expires_at"],
+        "seconds_remaining": seconds_remaining(plan["expires_at"], now),
+        "used_fallback_questions": plan["used_fallback_questions"],
+    }
+
+
+@router.post("/attempts/defence/submit", response_model=dict)
+async def submit_defence(
+    req: DefenceSubmitRequest, user: PublicUser = Depends(get_current_user)
+):
+    """Grade the candidate's explanations against the code they explain.
+
+    A late submission is graded and flagged, not rejected. Same reasoning as
+    the assessment deadline: discarding the work punishes the overrun by far
+    more than the overrun is worth, and the reviewer can see the flag.
+    """
+    attempt, _ = await _defence_attempt(req.attempt_id, user)
+    stored = attempt.get("defence")
+    if not isinstance(stored, dict) or not stored.get("items"):
+        raise HTTPException(status_code=409, detail="No defence has been started")
+    if stored.get("status") != "pending":
+        raise HTTPException(
+            status_code=409, detail="This defence has already been completed"
+        )
+
+    now = utc_now()
+    with LLM_GATE:
+        graded = defence.grade_plan(
+            stored,
+            [a.model_dump() for a in req.answers],
+            evaluate=_grade_one,
+            now_iso=iso(now),
+            late=is_past_grace(stored.get("expires_at"), now),
+        )
+
+    await get_repository().update(ATTEMPTS, req.attempt_id, {"defence": graded})
+    logger.info(
+        "Defence graded for attempt %s: %s/100 over %d of %d questions",
+        req.attempt_id,
+        graded.get("defence_score"),
+        graded.get("answered"),
+        graded.get("asked"),
+    )
+    return _candidate_view(graded)
+
+
+@router.post("/attempts/defence/skip", response_model=dict)
+async def skip_defence(
+    req: DefenceRequest, user: PublicUser = Depends(get_current_user)
+):
+    """Record that the candidate chose not to defend their code.
+
+    Explicit, and recorded as its own state. The alternative -- treating a
+    closed tab as a skip -- would make a flat battery indistinguishable from
+    a refusal, and the panel shows these to a human who is deciding about a
+    person.
+    """
+    attempt, _ = await _defence_attempt(req.attempt_id, user)
+    stored = attempt.get("defence")
+    if not isinstance(stored, dict) or not stored.get("items"):
+        raise HTTPException(status_code=409, detail="No defence has been started")
+    if stored.get("status") != "pending":
+        raise HTTPException(
+            status_code=409, detail="This defence has already been completed"
+        )
+
+    skipped = defence.mark_skipped(stored, now_iso=iso(utc_now()))
+    await get_repository().update(ATTEMPTS, req.attempt_id, {"defence": skipped})
+    return {"status": "skipped"}
 
 
 # =============================================================================

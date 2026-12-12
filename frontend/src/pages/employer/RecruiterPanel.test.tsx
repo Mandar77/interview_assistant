@@ -730,3 +730,126 @@ describe("the matches section of the drawer", () => {
     expect(screen.getByText(/renaming variables does not lower it/)).toBeInTheDocument();
   });
 });
+
+/**
+ * The defence column and drawer section.
+ *
+ * The panel's own copy already told reviewers to read the AI share against
+ * "the defence score above" -- for a while there was no such score anywhere
+ * in this file. These cover the column that now carries it, and the five
+ * states it must keep apart.
+ */
+function defence(overrides: Record<string, unknown> = {}) {
+  return {
+    required: true,
+    status: "completed",
+    defence_score: 74,
+    grounding_score: 81,
+    asked: 3,
+    answered: 3,
+    late: false,
+    used_fallback_questions: false,
+    grounding_concern: false,
+    ...overrides,
+  };
+}
+
+describe("the defence column", () => {
+  it("shows a dash when the assessment never asked", async () => {
+    candidates.mockResolvedValue([row({ defence: defence({ required: false, status: "not_required" }) })]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Defence")).toHaveTextContent("—");
+  });
+
+  it("keeps an unfinished defence apart from a refusal", async () => {
+    // One is a closed tab, the other is a decision. A reviewer reads them
+    // very differently and the panel must not collapse them.
+    candidates.mockResolvedValue([row({ defence: defence({ status: "pending" }) })]);
+    const { unmount } = renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Defence")).toHaveTextContent("Not done");
+    unmount();
+
+    candidates.mockResolvedValue([row({ defence: defence({ status: "skipped" }) })]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Defence")).toHaveTextContent("Skipped");
+  });
+
+  it("flags an explanation that did not match the submitted code", async () => {
+    candidates.mockResolvedValue([
+      row({ defence: defence({ grounding_score: 32, grounding_concern: true }) }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Defence")).toHaveTextContent("74");
+    expect(cellUnder("Defence")).toHaveTextContent("off-code");
+  });
+
+  it("says nothing to defend rather than printing a score of nothing", async () => {
+    candidates.mockResolvedValue([row({ defence: defence({ status: "not_applicable" }) })]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Defence")).toHaveTextContent("Nothing to defend");
+  });
+});
+
+describe("the defence in the drawer", () => {
+  it("prints the answers under the score", async () => {
+    // A grounding score with nothing beneath it is a judgement a reviewer
+    // cannot check, and this is the one signal in the drawer that is about
+    // what a person said rather than what a browser recorded.
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        defence: {
+          ...defence({ grounding_score: 38, grounding_concern: true }),
+          results: [
+            {
+              question: "Why a dict for `seen`?",
+              focus: "design_choice",
+              looking_for: "Names the constant-time lookup.",
+              answered: true,
+              answer: "It keeps the values in a sorted array.",
+              channel: "spoken",
+              technical: 65,
+              grounding: 38,
+              feedback: "Fluent, but describes a different structure.",
+              contradictions: ["Said sorted array; the code uses a dict."],
+            },
+          ],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(await screen.findByText(/Explaining their own code/)).toBeInTheDocument();
+    expect(screen.getByText(/Why a dict for/)).toBeInTheDocument();
+    expect(screen.getByText(/It keeps the values in a sorted array/)).toBeInTheDocument();
+    expect(screen.getByText(/Said sorted array; the code uses a dict/)).toBeInTheDocument();
+    expect(screen.getByText(/Looking for: Names the constant-time lookup/)).toBeInTheDocument();
+
+    // The warning is hedged on purpose. Nerves, a second language and a bad
+    // transcript all look exactly like this.
+    expect(
+      screen.getByText(/nerves, a second language and a poor transcript all look like this/i),
+    ).toBeInTheDocument();
+    // And it says out loud that this is not an integrity signal.
+    expect(
+      screen.getByText(/competence signal, not a dishonesty one/i),
+    ).toBeInTheDocument();
+  });
+
+  it("renders nothing for an assessment that never asked", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({ defence: defence({ required: false, status: "not_required" }) }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(screen.queryByText(/Explaining their own code/)).not.toBeInTheDocument();
+  });
+});

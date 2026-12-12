@@ -17,11 +17,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { CheckCircle2, Clock, Maximize2, ShieldCheck } from "lucide-react";
-import { workspaceApi, type AnswerPayload, type Assessment } from "../../api/platform";
+import {
+  workspaceApi,
+  type AnswerPayload,
+  type Assessment,
+  type DefenceOutcome,
+} from "../../api/platform";
 import { useAuth } from "../../auth/AuthContext";
 import { useProctoring } from "../../hooks/useProctoring";
 import AiAssistant from "../../components/AiAssistant";
 import AssistAttribution from "../../components/AssistAttribution";
+import AttemptDefence from "../../components/AttemptDefence";
 import { formatRemaining, useAttemptClock } from "../../hooks/useAttemptClock";
 import { Badge, Button, Textarea } from "../../ui";
 
@@ -40,6 +46,12 @@ export default function AttemptRunner() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<number | null>(null);
   const [expired, setExpired] = useState(false);
+  // The defence stage runs after submit, between the answers being scored
+  // and the score being shown. Two separate pieces of state because "still
+  // to do" and "done, here is how it went" are different things, and an
+  // attempt where the defence failed has neither.
+  const [defencePending, setDefencePending] = useState(false);
+  const [defence, setDefence] = useState<DefenceOutcome | null>(null);
   const [resumed, setResumed] = useState(false);
   const [deadline, setDeadline] = useState<string | null>(null);
   const [serverNow, setServerNow] = useState<string | null>(null);
@@ -80,6 +92,9 @@ export default function AttemptRunner() {
         const res = await workspaceApi.submit(id, buildPayload());
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
         setExpired(Boolean(res.expired) || auto);
+        // Set before the score, so the result screen is never painted and
+        // then replaced by a stage nobody was warned about.
+        setDefencePending(Boolean(res.defence_required));
         setResult(res.overall_score);
       } catch (e: any) {
         setError(e?.response?.data?.detail || "Submission failed.");
@@ -173,6 +188,22 @@ export default function AttemptRunner() {
     );
   }
 
+  /* ── Defence ──
+     After the answers are scored and before the score is shown. Scoring is
+     already done and stored by this point, so anything that goes wrong here
+     costs the defence and not the attempt. */
+  if (result !== null && defencePending && attemptId) {
+    return (
+      <AttemptDefence
+        attemptId={attemptId}
+        onComplete={(outcome) => {
+          setDefence(outcome);
+          setDefencePending(false);
+        }}
+      />
+    );
+  }
+
   /* ── Result ── */
   if (result !== null) {
     return (
@@ -196,6 +227,61 @@ export default function AttemptRunner() {
           {/* The number the employer will be shown, shown to them. Renders
               nothing unless the assistant was actually offered. */}
           {attemptId && <AssistAttribution attemptId={attemptId} />}
+
+          {/* How the defence went, with the per-question notes.
+              Shown to the candidate because being told which of your claims
+              did not match your own code is the only part of an assessment
+              result that teaches you anything -- and because the employer is
+              being shown the same two numbers. */}
+          {defence && defence.status === "completed" && (
+            <div
+              className="mt-6 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-left"
+              data-testid="defence-outcome"
+            >
+              <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                Explaining your code
+              </p>
+              <p className="mt-2 text-sm text-[var(--text)]">
+                {defence.defence_score === null
+                  ? "Your answers could not be graded."
+                  : `${Math.round(defence.defence_score)}/100 across ${defence.asked} question${
+                      defence.asked === 1 ? "" : "s"
+                    }`}
+                {defence.grounding_score !== null && (
+                  <>
+                    {" · "}
+                    <span className="text-[var(--text-secondary)]">
+                      {Math.round(defence.grounding_score)}/100 for matching the code
+                      you submitted
+                    </span>
+                  </>
+                )}
+              </p>
+              {defence.answered < defence.asked && (
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {defence.answered} of {defence.asked} answered. Unanswered questions
+                  score zero.
+                </p>
+              )}
+              {defence.results
+                .filter((r) => r.answered && (r.feedback || r.contradictions.length > 0))
+                .map((r, i) => (
+                  <div key={i} className="mt-3 border-t border-[var(--border)] pt-2.5">
+                    <p className="text-xs text-[var(--text-muted)]">{r.question}</p>
+                    {r.feedback && (
+                      <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+                        {r.feedback}
+                      </p>
+                    )}
+                    {r.contradictions.map((c, j) => (
+                      <p key={j} className="mt-1 text-xs text-[var(--warning)]">
+                        {c}
+                      </p>
+                    ))}
+                  </div>
+                ))}
+            </div>
+          )}
 
           <Button className="mt-8" onClick={() => navigate("/workspace")}>
             Back to workspace

@@ -216,6 +216,13 @@ jobs:
         working-directory: backend
         run: python tests/test_similarity.py
 
+      # The defence stage of an employer assessment. Drives the routes,
+      # because the defect this covers was never a broken function -- every
+      # piece worked and nothing called them on the path candidates take.
+      - name: Defence stage tests
+        working-directory: backend
+        run: python tests/test_attempt_defence.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

@@ -92,6 +92,13 @@ STARTERS: List[Dict[str, Any]] = [
         "sections": [{"id": "s-coding", "title": "Coding", "questions": [_TWO_SUM]}],
         "permissions": {
             "allow_ai_assistant": True,
+            # The half that makes the first half a measurement. Without it
+            # this template reports AI usage, which is what every competitor
+            # already does; with it the candidate has to account for the
+            # code, and the explanation is graded against what they actually
+            # submitted. The description below promises exactly this, and
+            # for a while it promised it without this line being here.
+            "require_code_defence": True,
             # Copy/paste blocking is deliberately OFF. Pasting from the
             # assistant is the point of this format; blocking it would
             # contradict the thing being measured and generate integrity
@@ -116,6 +123,11 @@ STARTERS: List[Dict[str, Any]] = [
         "sections": [{"id": "s-coding", "title": "Coding", "questions": [_TWO_SUM]}],
         "permissions": {
             "allow_ai_assistant": False,
+            # Off here, so the comparison between the two templates isolates
+            # one variable: the assistant. An author who wants an unaided
+            # screen that still asks people to explain their work turns this
+            # on in the builder.
+            "require_code_defence": False,
             "block_copy_paste": True,
             "block_tab_switch": True,
             "require_camera": False,
