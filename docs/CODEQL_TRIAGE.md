@@ -147,3 +147,39 @@ specification. There is no cross-origin sender to check against.
 A shape guard was added regardless — not to satisfy the rule, but because
 without it a malformed message reaches Pyodide as `undefined` and fails as an
 opaque interpreter error instead of a legible one.
+
+---
+
+## Update, 12 December 2026 — 69 alerts, and the lag bit again
+
+The count moved 65 -> 69. Three of the new ones are in `assist_service`,
+from a change merged before CodeQL had re-analysed it. That is the second
+time in two days that "no new alerts" was reported too early. The lesson
+from the previous update stands and is now load-bearing: **the count on a
+PR is not the count after the merge.** Check `main` once the scan finishes.
+
+### `py/polynomial-redos` in attribution.py — false positive, and fixed anyway
+
+`_COMMENT = re.compile(r"(#|//).*$")`, applied to candidate code, which can
+be 50 KB of whatever the candidate likes. High severity, attacker-controlled
+input, exactly the shape worth taking seriously.
+
+Measured before arguing. 50,000 `#` characters in a single line: **0.09 ms**.
+Four thousand comment lines: 3.42 ms, and doubling the lines doubles the time.
+Linear in both shapes, because `_normalise` runs **per line** from
+`splitlines()`, so `$` always matches at end-of-string and `.*` never
+backtracks. The analyser cannot see that the input is always one line.
+
+So: a false positive. The `$` was removed regardless. `.` excludes newlines,
+so greedy `.*` reaches end-of-line on its own; the expression is identical
+here, unambiguously linear, and strictly more correct if anyone ever passes a
+multi-line string — which is the case where `$` would fail mid-string and
+backtrack, i.e. the quadratic one CodeQL was warning about. A one-character
+change that removes the argument is better than winning it.
+
+### `py/log-injection` x2 in assist_service — same class as the other sixty
+
+`redact()` strips CR/LF, the C0 controls, `\x7f` and U+2028/U+2029 from the
+fully interpolated message, and since the previous update it does so in
+**both** formatters rather than only the JSON one. CodeQL cannot see a
+sanitiser that runs in the formatter.

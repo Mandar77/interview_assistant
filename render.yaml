@@ -69,6 +69,21 @@ services:
       # Three rather than two, and deliberately not higher: the evidence that
       # concurrency is cheap rests on a handful of samples with high variance,
       # and the free Gemini tier has its own per-day limits to stay inside.
+      # Shared secret for POST /api/v1/workspace/internal/cron/expire, which
+      # closes attempts nobody came back to. Set it in the dashboard and give
+      # the same value to the external cron.
+      #
+      # Unset disables the endpoint entirely rather than leaving it open: it
+      # mutates candidate records and triggers scoring, so running openly
+      # would let anyone close every live attempt.
+      #
+      # The same cron that keeps this instance warm can call it -- one job,
+      # two purposes. A background task would not work here: the container is
+      # frozen between requests, so a timer set for five minutes fires an
+      # hour late or not at all.
+      - key: CRON_SECRET
+        sync: false
+
       - key: LLM_MAX_CONCURRENCY
         value: "3"
       # How long a queued request waits before being told to come back.

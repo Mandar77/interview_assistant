@@ -13,8 +13,12 @@ from __future__ import annotations
 import logging
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+import secrets as _secrets
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
+
+from config.settings import settings
 
 from db import get_repository
 from models.platform_schemas import (
@@ -26,6 +30,11 @@ from models.platform_schemas import (
     PublicUser,
 )
 from services.auth_service.dependencies import get_current_user
+from services.proctoring_service.expiry import (
+    DEFAULT_BATCH,
+    count_expired,
+    find_expired,
+)
 from services.proctoring_service.scorer import score_attempt
 from services.proctoring_service.timing import (
     clamp_extra_time,
@@ -116,6 +125,59 @@ async def _in_progress_attempt(assignment_id: str, user: PublicUser) -> Optional
     # attempt on every call, so real data has duplicates that predate the fix.
     mine.sort(key=lambda r: r.get("started_at") or "", reverse=True)
     return mine[0]
+
+
+async def _finalise(
+    attempt: dict, assessment: dict, answers_source: list, *, expired: bool
+) -> dict:
+    """Score an attempt and close it.
+
+    Shared by the candidate pressing submit and by the expiry sweep. One
+    implementation on purpose: two paths that both decide what a finished
+    attempt looks like would drift, and the one nobody watches -- the sweep,
+    which runs unattended -- is the one that would drift silently.
+    """
+    repo = get_repository()
+    attempt_id = attempt["id"]
+
+    answers = [dict(a) for a in answers_source]
+    # carry attempt id into each answer for AI scoring traceability
+    for a in answers:
+        a["attempt_id"] = attempt_id
+
+    scoring = score_attempt(assessment, answers)
+
+    # Aggregate proctoring events into a summary.
+    events = await repo.find(EVENTS, where={"attempt_id": attempt_id})
+    summary: dict = {}
+    for ev in events:
+        summary[ev["type"]] = summary.get(ev["type"], 0) + 1
+
+    updated = await repo.update(
+        ATTEMPTS,
+        attempt_id,
+        {
+            "status": "submitted",
+            "answers": answers,
+            "overall_score": scoring["overall_score"],
+            "scoring": scoring,
+            "proctoring_summary": summary,
+            "expired": expired,
+            # iso() rather than datetime.utcnow().isoformat(): the old call
+            # produced a naive string with no offset, which reads as local
+            # time to anything that parses it. Every other timestamp this
+            # attempt carries is now explicitly UTC.
+            "submitted_at": iso(utc_now()),
+        },
+    )
+    if attempt.get("assignment_id"):
+        await repo.update(ASSIGNMENTS, attempt["assignment_id"], {"status": "submitted"})
+
+    return {
+        "attempt_id": attempt_id,
+        "overall_score": scoring["overall_score"],
+        "submitted_at": updated.get("submitted_at"),
+    }
 
 
 def _candidate_safe_assessment(assessment: dict) -> dict:
@@ -344,43 +406,13 @@ async def submit_attempt(
     else:
         source = [a.model_dump() for a in req.answers]
 
-    answers = [dict(a) for a in source]
-    # carry attempt id into each answer for AI scoring traceability
-    for a in answers:
-        a["attempt_id"] = req.attempt_id
-
-    scoring = score_attempt(assessment, answers)
-
-    # Aggregate proctoring events into a summary.
-    events = await repo.find(EVENTS, where={"attempt_id": req.attempt_id})
-    summary: dict = {}
-    for ev in events:
-        summary[ev["type"]] = summary.get(ev["type"], 0) + 1
-
-    updated = await repo.update(
-        ATTEMPTS,
-        req.attempt_id,
-        {
-            "status": "submitted",
-            "answers": answers,
-            "overall_score": scoring["overall_score"],
-            "scoring": scoring,
-            "proctoring_summary": summary,
-            "expired": expired,
-            # iso() rather than datetime.utcnow().isoformat(): the old call
-            # produced a naive string with no offset, which reads as local
-            # time to anything that parses it. Every other timestamp this
-            # attempt carries is now explicitly UTC.
-            "submitted_at": iso(utc_now()),
-        },
-    )
-    await repo.update(ASSIGNMENTS, attempt["assignment_id"], {"status": "submitted"})
+    result = await _finalise(attempt, assessment, source, expired=expired)
 
     # Candidate sees their own overall score; full per-question detail is for employer.
     return {
         "attempt_id": req.attempt_id,
-        "overall_score": scoring["overall_score"],
-        "submitted_at": updated.get("submitted_at"),
+        "overall_score": result["overall_score"],
+        "submitted_at": result["submitted_at"],
         "expired": expired,
     }
 
@@ -391,6 +423,80 @@ async def get_attempt(attempt_id: str, user: PublicUser = Depends(get_current_us
     attempt = await _owned_attempt(attempt_id, user)
     events = await get_repository().find(EVENTS, where={"attempt_id": attempt_id}, order_by="at", descending=False)
     return {"attempt": attempt, "events": events}
+
+
+# =============================================================================
+# Maintenance
+# =============================================================================
+
+@router.post("/internal/cron/expire")
+async def expire_abandoned_attempts(
+    limit: int = DEFAULT_BATCH,
+    x_cron_secret: str = Header(default=""),
+):
+    """Close attempts whose window shut and nobody came back to.
+
+    Called by the same external cron that keeps the instance warm; see
+    services/proctoring_service/expiry.py for why this is a request rather
+    than a background task on a container that spends most of its life
+    frozen.
+
+    Finalises from the last autosave, exactly as a late manual submit does
+    -- same code path, so the two cannot drift. An abandoned attempt is
+    marked `expired`, so a recruiter sees work that was cut short rather
+    than a submission that never came.
+    """
+    configured = settings.cron_secret
+    if not configured:
+        # Refuse rather than run openly. This mutates candidate records.
+        raise HTTPException(
+            status_code=503,
+            detail="Maintenance endpoints are disabled: CRON_SECRET is not set.",
+        )
+    # Constant time, so the response cannot be used to recover the secret a
+    # character at a time.
+    if not _secrets.compare_digest(x_cron_secret or "", configured):
+        raise HTTPException(status_code=401, detail="Bad cron secret")
+
+    repo = get_repository()
+    open_attempts = await repo.find(ATTEMPTS, where={"status": "started"})
+    due = find_expired(open_attempts, limit=limit)
+
+    closed, failed = [], []
+    for attempt in due:
+        try:
+            assessment = await repo.get(ASSESSMENTS, attempt.get("assessment_id"))
+            if not assessment:
+                # Orphaned attempt. Skipped rather than scored against
+                # nothing, and reported so it does not vanish.
+                failed.append({"attempt_id": attempt["id"], "reason": "assessment missing"})
+                continue
+            result = await _finalise(
+                attempt,
+                assessment,
+                attempt.get("autosaved_answers") or [],
+                expired=True,
+            )
+            closed.append(result["attempt_id"])
+        except Exception as exc:  # noqa: BLE001
+            # One bad attempt must not stop the sweep: the next tick would
+            # hit the same one first and the backlog would never drain.
+            logger.exception("Could not expire attempt %s", attempt.get("id"))
+            failed.append({"attempt_id": attempt.get("id"), "reason": type(exc).__name__})
+
+    # How much backlog is left, so the caller knows whether one tick was
+    # enough. Counted from the same list this batch came from, before any
+    # of it was closed, minus what actually closed.
+    total_due = count_expired(open_attempts)
+    remaining = max(0, total_due - len(closed))
+
+    logger.info("Expiry sweep closed %d attempt(s), %d failed", len(closed), len(failed))
+    return {
+        "closed": closed,
+        "failed": failed,
+        "remaining": remaining,
+        "batch_limit": limit,
+    }
 
 
 @router.get("/health")
