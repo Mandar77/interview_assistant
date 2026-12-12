@@ -182,7 +182,11 @@ async def record_decision(
         "note": req.note,
         "decided_by": user.id,
     }
-    await repo.insert(DECISIONS, decision)
+    # upsert, not insert: a recruiter may change their verdict, and the
+    # decision id IS the attempt id. insert() hit the primary key on the
+    # second write and returned 500 in production while passing locally,
+    # because the in-memory repository used to overwrite silently.
+    await repo.upsert(DECISIONS, decision)
 
     email_result = None
     if req.send_email:

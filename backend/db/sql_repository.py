@@ -88,14 +88,21 @@ class SqlRepository:
 
     # ---- plumbing --------------------------------------------------------
 
-    async def _request(self, method: str, params: str = "", json_body: Any = None) -> Any:
+    async def _request(
+        self,
+        method: str,
+        params: str = "",
+        json_body: Any = None,
+        extra_headers: Optional[Dict[str, str]] = None,
+    ) -> Any:
         url = f"{self._base}/{TABLE}"
         if params:
             url += f"?{params}"
+        headers = {**self._headers, **(extra_headers or {})}
         async with httpx.AsyncClient(
             timeout=TIMEOUT_SECONDS, transport=self._transport
         ) as client:
-            resp = await client.request(method, url, headers=self._headers, json=json_body)
+            resp = await client.request(method, url, headers=headers, json=json_body)
         if resp.status_code >= 400:
             # The response body can echo the row, which may hold personal data.
             # Log the status and the operation, never the payload.
@@ -133,6 +140,26 @@ class SqlRepository:
         await self._request(
             "POST",
             json_body={"collection": collection, "id": str(doc_id), "doc": document},
+        )
+        return document
+
+    async def upsert(self, collection: str, document: Dict[str, Any]) -> Dict[str, Any]:
+        """Insert, or replace a row with the same (collection, id).
+
+        PostgREST needs `resolution=merge-duplicates` to turn a POST into an
+        upsert; without it the primary key rejects the second write with a
+        409 and the caller sees a 500. That is not set on the shared header
+        on purpose -- making every insert an upsert would hide genuine
+        duplicate-id bugs -- so it is added here, for the one operation that
+        means it.
+        """
+        doc_id = document.get("id")
+        if not doc_id:
+            raise ValueError("document must carry an 'id'")
+        await self._request(
+            "POST",
+            json_body={"collection": collection, "id": str(doc_id), "doc": document},
+            extra_headers={"Prefer": "return=representation,resolution=merge-duplicates"},
         )
         return document
 

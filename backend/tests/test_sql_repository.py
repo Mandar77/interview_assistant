@@ -104,6 +104,33 @@ class FakePostgrest:
 
         if method == "POST":
             body = json.loads(request.content)
+            # Enforce the primary key, as the real table does.
+            #
+            # This used to append unconditionally, which made the fake more
+            # permissive than Postgres on the one behaviour that mattered.
+            # A second write to the same (collection, id) passed here and
+            # returned 409 in production -- which is how a recruiter
+            # changing their verdict from advance to reject came to 500 on
+            # the live service while every test was green. A fake that is
+            # kinder than the real thing is worse than no fake.
+            prefer = request.headers.get("Prefer", "")
+            upserting = "resolution=merge-duplicates" in prefer
+            existing = next(
+                (
+                    r
+                    for r in self.rows
+                    if r["collection"] == body["collection"] and r["id"] == body["id"]
+                ),
+                None,
+            )
+            if existing is not None:
+                if not upserting:
+                    # PostgREST surfaces the unique violation as a 409.
+                    return httpx.Response(
+                        409, json={"code": "23505", "message": "duplicate key value"}
+                    )
+                existing["doc"] = body["doc"]
+                return httpx.Response(200, json=[body])
             self.rows.append(
                 {"collection": body["collection"], "id": body["id"], "doc": body["doc"]}
             )
@@ -149,6 +176,33 @@ async def contract(repo, label: str) -> None:
     await repo.insert(C, {"id": "b", "owner": "u1", "name": "Beta", "rank": 1, "live": False})
     await repo.insert(C, {"id": "c", "owner": "u2", "name": "Gamma", "rank": 3, "live": True})
     await repo.insert(C, {"id": "d", "owner": None, "name": "Orphan", "rank": 4, "live": True})
+
+    # --- insert vs upsert ------------------------------------------------
+    # The two backends used to disagree here and only production was wrong:
+    # in memory insert() overwrote silently, while the primary key rejected
+    # the second write and the caller got a 500. A recruiter changing their
+    # verdict hit exactly that, live.
+    duplicated = None
+    try:
+        await repo.insert(C, {"id": "a", "owner": "u1", "name": "Clobber"})
+    except Exception as exc:  # noqa: BLE001
+        duplicated = exc
+    check(f"{label}: insert REFUSES a duplicate id", duplicated is not None,
+          "it overwrote instead, which is what hid the bug")
+    still = await repo.get(C, "a")
+    check(f"{label}: the original survives a refused insert",
+          still is not None and still["name"] == "Alpha", str(still))
+
+    await repo.upsert(C, {"id": "a", "owner": "u1", "name": "Replaced", "rank": 2, "live": True})
+    replaced = await repo.get(C, "a")
+    check(f"{label}: upsert REPLACES it",
+          replaced is not None and replaced["name"] == "Replaced", str(replaced))
+
+    await repo.upsert(C, {"id": "fresh", "owner": "u9", "name": "New", "rank": 9, "live": True})
+    made = await repo.get(C, "fresh")
+    check(f"{label}: upsert creates when absent", made is not None and made["name"] == "New")
+    await repo.delete(C, "fresh")
+    await repo.upsert(C, {"id": "a", "owner": "u1", "name": "Alpha", "rank": 2, "live": True})
 
     got = await repo.get(C, "a")
     check(f"{label}: get returns the document", got is not None and got["name"] == "Alpha", str(got))
@@ -207,7 +261,13 @@ async def main() -> int:
         original = repo_mod.PLATFORM_DIR
         repo_mod.PLATFORM_DIR = Path(tmp)
         try:
-            await contract(JsonRepository(), "json")
+            # base_dir passed explicitly as well as patched. The patch alone
+            # did nothing for years: JsonRepository bound PLATFORM_DIR as a
+            # DEFAULT ARGUMENT, evaluated once at import, so every run of
+            # this contract seeded its widgets into the real data/platform.
+            # The constructor now resolves it at call time; passing it here
+            # too means this test cannot be re-broken by that mistake.
+            await contract(JsonRepository(base_dir=Path(tmp)), "json")
         finally:
             repo_mod.PLATFORM_DIR = original
     finally:
