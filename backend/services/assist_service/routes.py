@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -148,6 +149,14 @@ async def assist(req: AssistRequest, user: PublicUser = Depends(get_current_user
         await repo.insert(
             INTERACTIONS,
             {
+                # Both repositories refuse a document without an id, and the
+                # route caught the resulting ValueError and reported
+                # recorded=False. The flag told the truth and the feature was
+                # broken: every assistant turn in production went unlogged,
+                # which is the one thing this whole feature is for. Every
+                # other collection gets an id from a Pydantic default_factory;
+                # this one is a plain dict and had none.
+                "id": str(uuid4()),
                 "session_id": req.session_id,
                 "attempt_id": req.attempt_id,
                 "question_id": req.question_id,

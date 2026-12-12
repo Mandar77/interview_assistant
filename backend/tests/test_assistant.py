@@ -457,6 +457,91 @@ def test_summary_survives_bad_data():
             check(f"{label}: does not raise", False, repr(exc))
 
 
+
+# ---------------------------------------------------------------------------
+# The route, against a real repository
+# ---------------------------------------------------------------------------
+
+def test_a_turn_is_actually_recorded():
+    """The gap that let a production bug through.
+
+    Every test above this point exercises modes.py, attribution.py and
+    summary.py as pure functions. All 106 passed while the route's write was
+    failing for every single request in production: repo.insert refuses a
+    document with no `id`, the interaction dict had none, and the route
+    caught the ValueError and reported recorded=False.
+
+    The flag told the truth. Nothing asserted on it, so nobody heard. Pure
+    functions were tested and the integration -- which is the whole feature
+    -- was not.
+    """
+    print("\nRecording a turn")
+    import asyncio
+    from unittest.mock import patch
+
+    from db import get_repository
+    from models.platform_schemas import PublicUser
+    from services.assist_service import routes as assist_routes
+
+    # Unique per run. The local repository persists to disk, so a fixed id
+    # accumulates rows from every previous run and the count assertion below
+    # starts failing for a reason that has nothing to do with the code.
+    import uuid as _uuid
+    att_id = f"att-{_uuid.uuid4().hex[:8]}"
+    sess_id = f"sess-{_uuid.uuid4().hex[:8]}"
+
+    user = PublicUser(id="u1", username="dana", email="d@example.com", role="candidate")
+    req = assist_routes.AssistRequest(
+        session_id=sess_id, attempt_id=att_id, question_id="q1",
+        mode="agent", message="write it", language="python",
+    )
+
+    class _FakeClient:
+        def generate(self, **kwargs):
+            return "```python\nprint(sum(xs))\n```"
+
+    with patch.object(assist_routes, "get_llm_client", return_value=_FakeClient()):
+        res = asyncio.run(assist_routes.assist(req, user))
+
+    check("the reply comes back", bool(res.reply), str(res.reply)[:60])
+    # The assertion that was missing.
+    check("the turn is RECORDED", res.recorded is True,
+          "recorded=False: the write failed, as it did in production")
+    check("agent output is not redacted", res.redacted is False)
+
+    stored = asyncio.run(get_repository().find("ai_interactions", where={"attempt_id": att_id}))
+    check("it is readable back out", len(stored) == 1, str(len(stored)))
+    if stored:
+        row = stored[0]
+        check("it carries an id, which the repository requires", bool(row.get("id")))
+        check("the attempt is on it, so the panel can join", row.get("attempt_id") == att_id)
+        check("the session is on it too", row.get("session_id") == sess_id)
+        check("the mode is recorded", row.get("mode") == "agent", str(row.get("mode")))
+        check("the reply is recorded", "print(sum(xs))" in (row.get("reply") or ""))
+
+    # And the summary the panel renders can find it.
+    from services.assist_service.summary import summarise_attempt
+    attempt = {"id": att_id, "answers": [
+        {"question_id": "q1", "type": "coding", "code": "print(sum(xs))\n"}]}
+    out = summarise_attempt(attempt, stored)
+    check("the panel summary sees the turn", out["total_turns"] == 1, str(out))
+    check("and attributes the submitted code to it",
+          out["overall_agent_share"] == 1.0, str(out["overall_agent_share"]))
+
+
+def test_ask_mode_names_the_right_mode():
+    print("\nNaming the mode that writes code")
+    # A live run produced "The mode that writes code is SOLVE." The prompt
+    # told the model to name the mode without ever saying what it is called,
+    # so it invented one -- sending the candidate to look for a control that
+    # does not exist.
+    for mode in (m.ASK, m.PLAN):
+        flat = _flat(mode.system_prompt)
+        check(f"{mode.key}: names AGENT explicitly", "AGENT mode" in flat, flat[-200:])
+        check(f"{mode.key}: insists on that exact word",
+              "exact word" in flat, flat[-200:])
+
+
 def main():
     print("=" * 70)
     print("IN-IDE ASSISTANT (BETA)")
@@ -483,6 +568,8 @@ def main():
     test_refused_requests_are_surfaced()
     test_an_attempt_with_no_code()
     test_summary_survives_bad_data()
+    test_a_turn_is_actually_recorded()
+    test_ask_mode_names_the_right_mode()
 
     print("\n" + "=" * 70)
     print(f"RESULTS: {_passed} passed, {_failed} failed")
