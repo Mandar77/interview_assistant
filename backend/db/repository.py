@@ -44,6 +44,22 @@ class Repository:
     async def insert(self, collection: str, document: Dict[str, Any]) -> Dict[str, Any]:
         raise NotImplementedError
 
+    async def upsert(self, collection: str, document: Dict[str, Any]) -> Dict[str, Any]:
+        """Write a document, replacing any existing one with the same id.
+
+        Separate from `insert` on purpose. `insert` stays strict so a genuine
+        duplicate-id bug still surfaces; this exists for the records that are
+        deliberately one-per-key and replaceable.
+
+        It exists because the two backends disagreed about what `insert` does
+        to a duplicate, and only production was wrong. In memory it silently
+        overwrote; against PostgREST the primary key rejected the second write
+        and the caller got a 500. A recruiter changing their verdict from
+        advance to reject hit exactly that, in production, while every local
+        run of the same code worked.
+        """
+        raise NotImplementedError
+
     async def get(self, collection: str, doc_id: str) -> Optional[Dict[str, Any]]:
         raise NotImplementedError
 
@@ -80,8 +96,16 @@ class JsonRepository(Repository):
     a single process.
     """
 
-    def __init__(self, base_dir: Path = PLATFORM_DIR):
-        self.base_dir = base_dir
+    def __init__(self, base_dir: Optional[Path] = None):
+        # Resolved at call time, not as a default argument.
+        #
+        # `base_dir: Path = PLATFORM_DIR` bound the module global once, at
+        # import, so a test that patched repo_mod.PLATFORM_DIR to a temp
+        # directory and then constructed a JsonRepository still wrote to the
+        # real data/platform. test_sql_repository.py did exactly that and
+        # had been seeding its fixtures into the live store for as long as
+        # it has existed -- invisible, because insert() overwrote silently.
+        self.base_dir = base_dir if base_dir is not None else PLATFORM_DIR
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self._cache: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._locks: Dict[str, asyncio.Lock] = {}
@@ -135,8 +159,33 @@ class JsonRepository(Repository):
             raise ValueError("Document must contain an 'id' field")
         async with self._lock(collection):
             data = self._load(collection)
+            if document["id"] in data:
+                # Raise, to match what the SQL backend's primary key does.
+                # This used to overwrite silently, so code that double-wrote
+                # a key passed every local run and returned 500 in
+                # production -- which is how the recruiter verdict bug
+                # survived review. Callers that mean "replace" use upsert.
+                raise ValueError(
+                    f"{collection}/{document['id']} already exists; use upsert() to replace it"
+                )
             doc = dict(document)
             doc.setdefault("created_at", datetime.utcnow().isoformat())
+            doc["updated_at"] = datetime.utcnow().isoformat()
+            data[doc["id"]] = doc
+            self._flush(collection)
+            return doc
+
+    async def upsert(self, collection: str, document: Dict[str, Any]) -> Dict[str, Any]:
+        if "id" not in document:
+            raise ValueError("Document must contain an 'id' field")
+        async with self._lock(collection):
+            data = self._load(collection)
+            existing = data.get(document["id"]) or {}
+            doc = dict(document)
+            # Keep the original creation time across a replace; "created_at"
+            # that moves every time the row is rewritten is not a creation
+            # time.
+            doc["created_at"] = existing.get("created_at") or datetime.utcnow().isoformat()
             doc["updated_at"] = datetime.utcnow().isoformat()
             data[doc["id"]] = doc
             self._flush(collection)

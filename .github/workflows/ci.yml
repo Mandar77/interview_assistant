@@ -174,6 +174,15 @@ jobs:
         working-directory: backend
         run: python tests/test_assistant.py
 
+      # Two bugs reached production because the suite tested the modules
+      # under a route and never the route. These drive the real handlers
+      # against a real repository: a recruiter changing their verdict used
+      # to 500, because the decision was written with insert and the
+      # decision id is the attempt id.
+      - name: Recruiter route tests
+        working-directory: backend
+        run: python tests/test_recruiter_routes.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
