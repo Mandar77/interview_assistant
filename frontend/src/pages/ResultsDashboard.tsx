@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Code2, Lightbulb, Mic, Target } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Code2, Lightbulb, MessageSquare, Mic, Target } from "lucide-react";
 import { api } from "../api/client";
 import { ownerQuestionId } from "../components/CodeDefence";
 import { Badge, Button, Card } from "../ui";
@@ -45,8 +45,34 @@ interface CodeEvaluation {
   feedback: string;
 }
 
+/**
+ * One answer where the candidate explained code they submitted.
+ *
+ * Kept apart from the engine averages, which lose the only part a candidate
+ * can actually learn from. buildReport reduces each dimension to a name and
+ * a score, so the grounding engine's contradictions -- "Says the function
+ * sorts nums first; it does not" -- were computed, returned over the wire,
+ * and then discarded one function before the screen.
+ *
+ * Those contradictions are the whole product. A number tells someone they
+ * did badly; a contradiction tells them what they believed that was not
+ * true of their own code.
+ */
+interface DefenceResult {
+  question_id: string;
+  question_text: string;
+  /** Technical rating for this answer, already gated by grounding. */
+  technical_score: number | null;
+  /** 0-100, or null when the grader did not assess it. */
+  grounding_score: number | null;
+  /** Claims the code contradicts. Empty when the explanation matched. */
+  contradictions: string[];
+  feedback: string;
+}
+
 interface EvaluationReport {
   engines: EngineSummary[];
+  defences: DefenceResult[];
   strengths: string[];
   weaknesses: string[];
   improvement_suggestions: string[];
@@ -132,7 +158,15 @@ export default function ResultsDashboard() {
                     }
                   : {}),
               });
-              return { ...response.data, is_code_question: false };
+              // question_text travels with the result because the evaluation
+              // response does not echo it, and the defence section needs to
+              // show what was actually asked.
+              return {
+                ...response.data,
+                is_code_question: false,
+                question_text: q.question_text,
+                is_defence: defendedId !== null,
+              };
             } catch (error) {
               console.error(`Evaluation failed for question ${idx}:`, error);
               // Record the failure. Do NOT substitute a mid-band score — an
@@ -182,6 +216,7 @@ export default function ResultsDashboard() {
   const buildReport = (evaluations: any[]): EvaluationReport => {
     const buckets: Record<string, { meta: EngineSummary; values: number[] }> = {};
     const codeEvaluations: CodeEvaluation[] = [];
+    const defences: DefenceResult[] = [];
     const notes: string[] = [];
     let evaluatedQuestions = 0;
 
@@ -206,6 +241,30 @@ export default function ResultsDashboard() {
       (result.notes || []).forEach((n: string) => notes.push(n));
       const engines = Array.isArray(result.engines) ? result.engines : [];
       if (engines.length > 0) evaluatedQuestions += 1;
+
+      // A defence answer is still an answer: it stays in the engine averages
+      // below, because explaining your work IS part of the interview. This
+      // only keeps the per-answer detail the averaging throws away.
+      if (result.is_defence) {
+        const technical = engines.find((e: any) => e.engine === "technical");
+        const grounding = (technical?.dimensions || []).find(
+          (d: any) => d.dimension === "grounding",
+        );
+        defences.push({
+          question_id: result.question_id,
+          question_text: result.question_text || "",
+          technical_score:
+            technical?.assessed && technical?.score !== null
+              ? Number(technical.score)
+              : null,
+          grounding_score:
+            grounding && grounding.score !== null && grounding.score !== undefined
+              ? Number(grounding.score)
+              : null,
+          contradictions: (grounding?.evidence || []).map(String).filter(Boolean),
+          feedback: grounding?.feedback || technical?.feedback || "",
+        });
+      }
 
       engines.forEach((engine: any) => {
         const id = engine.engine;
@@ -266,6 +325,7 @@ export default function ResultsDashboard() {
 
     return {
       engines,
+      defences,
       strengths: [...new Set(allStrengths)].slice(0, 5),
       weaknesses: [...new Set(allWeaknesses)].slice(0, 5),
       improvement_suggestions: [...new Set(allSuggestions)].slice(0, 5),
@@ -426,6 +486,93 @@ export default function ResultsDashboard() {
                   )}
                 </Card>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Defending your own code.
+            The one place a candidate learns something they could not have
+            worked out alone: not that they scored badly, but which specific
+            thing they believed about their own code was not true of it. */}
+        {report.defences.length > 0 && (
+          <div>
+            <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
+              <MessageSquare size={17} className="text-[var(--text-muted)]" aria-hidden />
+              Explaining your code
+            </h2>
+            <p className="mb-3 text-sm leading-relaxed text-[var(--text-muted)]">
+              These were graded against the code you actually submitted, not against a
+              model answer. A confident explanation of something the code does not do
+              scores low however well it is argued — that is the point.
+            </p>
+            <div className="space-y-3">
+              {report.defences.map((d) => {
+                const grounded = d.grounding_score === null || d.grounding_score >= 60;
+                return (
+                  <Card key={d.question_id} className="px-6 py-5">
+                    <p className="font-medium text-[var(--text)]">{d.question_text}</p>
+
+                    <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                      <span className="text-[var(--text-muted)]">
+                        Answer{" "}
+                        <b
+                          className="font-mono font-medium"
+                          style={{ color: getScoreTone(d.technical_score ?? 0) }}
+                        >
+                          {d.technical_score === null ? "not assessed" : formatScore(d.technical_score)}
+                        </b>
+                      </span>
+                      {d.grounding_score !== null && (
+                        <span className="text-[var(--text-muted)]">
+                          Matches your code{" "}
+                          <b
+                            className="font-mono font-medium"
+                            style={{ color: getScoreTone(d.grounding_score) }}
+                          >
+                            {formatScore(d.grounding_score)}
+                          </b>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* The contradictions. A score says they did badly; these
+                        say what they believed that was not true. */}
+                    {d.contradictions.length > 0 ? (
+                      <div className="mt-3 rounded-[var(--radius-panel)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3">
+                        <p className="text-sm font-medium text-[var(--warning)]">
+                          What you said that the code does not do
+                        </p>
+                        <ul className="mt-1.5 space-y-1">
+                          {d.contradictions.map((c, i) => (
+                            <li
+                              key={i}
+                              className="text-sm leading-relaxed text-[var(--text-secondary)]"
+                            >
+                              {c}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
+                          Worth re-reading your solution against each of these. This is the
+                          gap between what you shipped and what you thought you shipped.
+                        </p>
+                      </div>
+                    ) : (
+                      grounded && (
+                        <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-[var(--success)]">
+                          <Check size={14} aria-hidden /> Your explanation matched the code.
+                        </p>
+                      )
+                    )}
+
+                    {d.feedback && (
+                      <p className="mt-3 rounded-[var(--radius-panel)] bg-[var(--surface-2)] px-3 py-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                        {d.feedback}
+                      </p>
+                    )}
+                  </Card>
+                );
+              })}
             </div>
           </div>
         )}
