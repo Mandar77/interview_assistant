@@ -202,6 +202,13 @@ jobs:
         working-directory: backend
         run: python tests/test_starter_templates.py
 
+      # The candidate's own view of the attribution the recruiter is shown.
+      # Drives the route, because both bugs that reached production in this
+      # area were repository reads and writes no module-level test touched.
+      - name: Candidate attribution tests
+        working-directory: backend
+        run: python tests/test_candidate_attribution.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

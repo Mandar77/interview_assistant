@@ -53,6 +53,19 @@ class SendInviteRequest(BaseModel):
 # Recruiter Decision Panel
 # =============================================================================
 
+def _assistant_offered(assessment: Optional[dict]) -> Optional[bool]:
+    """Did this assessment offer the assistant?
+
+    None when the assessment cannot be read -- deleted, or a storage error.
+    summarise_attempt then infers from the log, which under-reports rather
+    than over-claims: an attempt with no turns reads "not available" instead
+    of asserting the candidate worked unaided on evidence nobody collected.
+    """
+    if assessment is None:
+        return None
+    return bool((assessment.get("permissions") or {}).get("allow_ai_assistant"))
+
+
 @router.get("/candidates")
 async def list_candidates(
     assessment_id: Optional[str] = None,
@@ -93,7 +106,13 @@ async def list_candidates(
         except Exception:  # noqa: BLE001
             logger.exception("Could not read the assistant log for attempt %s", att["id"])
             turns = []
-        ai_summary = summarise_attempt(att, turns)
+        # Whether the assistant was OFFERED is a property of the assessment,
+        # not of whether the log has entries. Inferring it from the log
+        # collapses "nobody was recording" into "they declined the help",
+        # and a reviewer reads those oppositely.
+        ai_summary = summarise_attempt(
+            att, turns, assistant_offered=_assistant_offered(assessment)
+        )
 
         panel.append(
             {
@@ -160,7 +179,9 @@ async def candidate_detail(
         # integrity: not "was anything suspicious" but "how much of this did
         # they write". Using an agent is permitted, so this is a share with
         # its matching lines attached, never a verdict.
-        "ai_usage": summarise_attempt(att, ai_turns),
+        "ai_usage": summarise_attempt(
+            att, ai_turns, assistant_offered=_assistant_offered(assessment)
+        ),
     }
 
 

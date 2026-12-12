@@ -31,7 +31,9 @@ from db import get_repository
 from models.platform_schemas import PublicUser
 from services.assist_service import modes as assist_modes
 from services.assist_service.attribution import attribute
+from services.assist_service.summary import summarise_attempt
 from services.auth_service.dependencies import get_current_user
+from services.proctoring_service.ownership import owned_attempt
 from utils.concurrency import LLM_GATE
 from utils.errors import internal_error
 from utils.llm_client import get_llm_client
@@ -42,6 +44,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 INTERACTIONS = "ai_interactions"
+ASSESSMENTS = "assessments"
 
 MAX_MESSAGE_CHARS = 4000
 MAX_CODE_CHARS = 8000
@@ -279,6 +282,60 @@ async def code_attribution(
     ]
 
     return attribute(req.submitted_code, replies).to_dict()
+
+
+@router.get("/attempt/{attempt_id}")
+async def attempt_usage(
+    attempt_id: str, user: PublicUser = Depends(get_current_user)
+):
+    """Assistant use and per-question code attribution for one attempt.
+
+    The same object the recruiter panel is given, served to the candidate
+    about themselves. Not a courtesy: the number here is shown to someone
+    deciding whether to hire them, derived from a measure that cannot
+    distinguish reading the agent's code from pasting it blind, and the
+    candidate is the only person who can say which it was. A share they
+    cannot see is a share they cannot answer.
+
+    Only after submission
+    ---------------------
+    A candidate who can watch the percentage while they work will optimise
+    against it, and the optimisation is not "understand the code" -- it is
+    rename a variable per line until the overlap stops matching. That would
+    degrade the measure for the reviewer and teach the candidate nothing, so
+    an attempt still in progress gets a 409 rather than a number.
+
+    Employers reach the same data through /recruiter/candidates/{id}; this
+    route accepts them too so the two views cannot drift apart.
+    """
+    attempt = await owned_attempt(attempt_id, user)
+
+    if user.role == "candidate" and attempt.get("status") != "submitted":
+        raise HTTPException(
+            status_code=409,
+            detail="Attribution is available once the attempt is submitted",
+        )
+
+    repo = get_repository()
+    try:
+        turns = await repo.find(INTERACTIONS, where={"attempt_id": attempt_id})
+    except Exception as exc:  # noqa: BLE001
+        raise internal_error(exc, "Could not read the assistant log")
+
+    # Whether the assistant was OFFERED comes from the assessment, not from
+    # whether turns exist. Inferring it from the log collapses "we were not
+    # recording" into "they declined help", and those read oppositely: the
+    # second is a point in the candidate's favour and should be said out
+    # loud. If the assessment is gone, fall back to inferring -- a wrong
+    # "not available" is the conservative wrong answer.
+    offered: Optional[bool] = None
+    assessment = await repo.get(ASSESSMENTS, attempt.get("assessment_id"))
+    if assessment:
+        offered = bool(
+            (assessment.get("permissions") or {}).get("allow_ai_assistant")
+        )
+
+    return summarise_attempt(attempt, turns, assistant_offered=offered)
 
 
 @router.get("/health")

@@ -8,6 +8,7 @@
  */
 
 import { api } from "./client";
+import type { AiUsage } from "./platform";
 
 export type AssistMode = "ask" | "plan" | "agent";
 
@@ -77,6 +78,19 @@ export function askAssistant(body: {
 
 export function getAssistUsage(sessionId: string) {
   return api.get<AssistUsage>(`/assist/usage/${sessionId}`).then((r) => r.data);
+}
+
+/**
+ * What the employer is told about this attempt, served to the candidate.
+ *
+ * Deliberately the same object the recruiter panel renders, not a softened
+ * version of it: the measure cannot tell reading the agent's code from
+ * pasting it, and the candidate is the only person who can say which it
+ * was. A 409 means the attempt is still open -- live, the percentage is
+ * something to optimise against by renaming variables.
+ */
+export function getAttemptAttribution(attemptId: string) {
+  return api.get<AiUsage>(`/assist/attempt/${attemptId}`).then((r) => r.data);
 }
 
 export function getCodeAttribution(body: {
