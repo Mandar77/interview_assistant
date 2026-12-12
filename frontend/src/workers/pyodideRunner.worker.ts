@@ -160,7 +160,38 @@ function outputsMatch(actual: string, expected: string): boolean {
   return a.length === b.length && a.every((line, i) => line === b[i]);
 }
 
+/**
+ * Is this a request we recognise?
+ *
+ * CodeQL flags this handler for having no origin check (js/missing-origin-check).
+ * That rule is written for `window.addEventListener("message")`, where any
+ * document can post to any other. A DEDICATED worker is not that: its only
+ * message port belongs to the script that constructed it, obtaining a
+ * reference requires same-origin script access, and `event.origin` is empty
+ * by specification. There is no cross-origin sender to check against.
+ *
+ * So the alert is a false positive, but the shape check below is worth having
+ * on its own terms. Without it a malformed message walks into Pyodide as
+ * `undefined`, and the failure surfaces as an opaque interpreter error rather
+ * than as the programming mistake it is.
+ */
+function isRunRequest(data: unknown): data is RunRequest {
+  if (!data || typeof data !== "object") return false;
+  const d = data as Partial<RunRequest>;
+  return typeof d.id === "string" && typeof d.code === "string" && Array.isArray(d.tests);
+}
+
 self.onmessage = async (event: MessageEvent<RunRequest>) => {
+  if (!isRunRequest(event.data)) {
+    self.postMessage({
+      id: (event.data as { id?: string })?.id ?? null,
+      ok: false,
+      fatal: "The runner received a message it did not understand.",
+      elapsed: 0,
+    });
+    return;
+  }
+
   const { id, code, tests } = event.data;
   const startedAt = performance.now();
 
