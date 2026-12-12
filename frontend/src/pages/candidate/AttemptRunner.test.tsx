@@ -39,6 +39,14 @@ vi.mock("../../api/platform", () => ({
   },
 }));
 
+// The submitted screen asks what the employer will be told about the
+// candidate's assistant use. Unmocked this reaches a real axios instance and
+// the suite spends its time retrying XHRs against nothing.
+const getAttemptAttribution = vi.fn();
+vi.mock("../../api/assist", () => ({
+  getAttemptAttribution: (...a: unknown[]) => getAttemptAttribution(...a),
+}));
+
 const navigate = vi.fn();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
@@ -93,6 +101,13 @@ beforeEach(() => {
   startAttempt.mockResolvedValue(startResponse());
   autosave.mockResolvedValue({ saved_at: new Date().toISOString(), server_now: new Date().toISOString(), seconds_remaining: 1799 });
   submit.mockResolvedValue({ attempt_id: "at1", overall_score: 72, expired: false });
+  // Most tests here are not about the assistant. "Not offered" is the
+  // default so the submitted screen renders nothing extra, which is what
+  // the assessments in this file actually permit.
+  getAttemptAttribution.mockResolvedValue({
+    available: false, used: false, total_turns: 0, overall_agent_share: null,
+    notable: false, by_mode: {}, redactions: 0, per_question: [],
+  });
 });
 
 afterEach(() => {
@@ -326,6 +341,46 @@ describe("a normal finish", () => {
 
     const card = await screen.findByText("Submitted");
     expect(within(card.parentElement as HTMLElement).getByText("72")).toBeInTheDocument();
+  });
+
+  it("tells the candidate what the employer will see about their assistant use", async () => {
+    // The recruiter panel renders a percentage beside this candidate's
+    // name. They are the only person who can account for it, so the number
+    // has to reach them -- and it has to reach them here, because this is
+    // the last screen of the assessment.
+    getAttemptAttribution.mockResolvedValue({
+      available: true,
+      used: true,
+      total_turns: 2,
+      overall_agent_share: 0.5,
+      notable: true,
+      by_mode: { agent: 2 },
+      redactions: 0,
+      per_question: [
+        {
+          question_id: "q2",
+          agent_share: 0.5,
+          submitted_lines: 4,
+          matched_lines: 2,
+          agent_turns: 2,
+          examples: ["seen = {}"],
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    expect(await screen.findByText(/50% agent/)).toBeInTheDocument();
+    expect(getAttemptAttribution).toHaveBeenCalledWith("at1");
+  });
+
+  it("does not ask for attribution until the attempt is submitted", async () => {
+    // Live, the percentage is a score to optimise against, and the
+    // optimisation is renaming variables rather than understanding code.
+    const user = userEvent.setup();
+    await begin(user);
+    expect(getAttemptAttribution).not.toHaveBeenCalled();
   });
 });
 

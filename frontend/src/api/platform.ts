@@ -101,6 +101,24 @@ export interface AssessmentPermissions {
   allow_ai_assistant?: boolean;
 }
 
+/**
+ * A reusable assessment preset.
+ *
+ * `built_in: true` marks the starters defined in code rather than saved by
+ * the org. They always exist, cannot be edited or deleted, and are the only
+ * way a new organisation discovers the AI-assisted format.
+ */
+export interface AssessmentTemplate {
+  id: string;
+  org_id: string;
+  name: string;
+  description?: string;
+  sections: AssessmentSection[];
+  permissions: AssessmentPermissions;
+  built_in?: boolean;
+  created_at: string;
+}
+
 export interface Assessment {
   id: string;
   org_id: string;
@@ -267,7 +285,8 @@ export const assessmentApi = {
     api.get<Assignment[]>(`/assessments/${id}/assignments`).then((r) => r.data),
   saveAsTemplate: (id: string, name: string, description?: string) =>
     api.post(`/assessments/${id}/save-as-template`, { name, description }).then((r) => r.data),
-  templates: () => api.get("/assessments/templates/list").then((r) => r.data),
+  templates: () =>
+    api.get<AssessmentTemplate[]>("/assessments/templates/list").then((r) => r.data),
   fromTemplate: (templateId: string) =>
     api.post<Assessment>(`/assessments/from-template/${templateId}`).then((r) => r.data),
 };

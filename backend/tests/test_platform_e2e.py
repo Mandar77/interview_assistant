@@ -424,7 +424,23 @@ def test_e2e_templates_scheduler_ats():
     check("save template 200", r.status_code == 200, r.text)
     template_id = r.json()["id"]
     r = client.get("/api/v1/assessments/templates/list", headers=auth(tok))
-    check("list templates has 1", len(r.json()) == 1, r.text)
+    listed = r.json()
+    # Not a count: the list is the org's saved templates plus the built-in
+    # starters, and asserting a total breaks every time a starter is added.
+    # What matters is that the org's own template is reachable and that the
+    # two kinds are told apart -- a starter cannot be edited or deleted, so
+    # a UI that cannot distinguish them offers buttons that 404.
+    check(
+        "saved template listed",
+        any(t["id"] == template_id and t["built_in"] is False for t in listed),
+        r.text,
+    )
+    check(
+        "built-in starters listed",
+        [t["id"] for t in listed if t["built_in"]]
+        == ["starter:ai-assisted-coding", "starter:classic-coding"],
+        r.text,
+    )
     r = client.post(f"/api/v1/assessments/from-template/{template_id}", headers=auth(tok))
     check("create from template 200", r.status_code == 200, r.text)
     check("template copied sections", len(r.json()["sections"]) == 1, r.text)

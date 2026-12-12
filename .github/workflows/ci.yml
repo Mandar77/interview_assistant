@@ -193,6 +193,22 @@ jobs:
         working-directory: backend
         run: python tests/test_expiry_sweep.py
 
+      # Templates were org-scoped, user-created and rendered nowhere, so a
+      # new org saw none and the AI-assisted format was undiscoverable.
+      # These assert the starters exist for every org and that the
+      # AI-assisted one does not block pasting -- pasting from the
+      # assistant IS the format it is measuring.
+      - name: Starter template tests
+        working-directory: backend
+        run: python tests/test_starter_templates.py
+
+      # The candidate's own view of the attribution the recruiter is shown.
+      # Drives the route, because both bugs that reached production in this
+      # area were repository reads and writes no module-level test touched.
+      - name: Candidate attribution tests
+        working-directory: backend
+        run: python tests/test_candidate_attribution.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
