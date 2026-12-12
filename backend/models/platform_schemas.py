@@ -123,6 +123,15 @@ class AssessmentPermissions(BaseModel):
     block_tab_switch: bool = False
     block_copy_paste: bool = False
     watermark: bool = True
+    # Offer the in-IDE assistant on coding questions.
+    #
+    # Off by default, so no existing assessment silently gains it. The
+    # author is choosing what is being measured: with it on, the question
+    # becomes "can you direct an assistant and account for the result",
+    # which is a different and increasingly more relevant skill than
+    # writing the solution unaided. Usage and code attribution are reported
+    # to the reviewer either way.
+    allow_ai_assistant: bool = False
 
 
 class MCQOption(BaseModel):

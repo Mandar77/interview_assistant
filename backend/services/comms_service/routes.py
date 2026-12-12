@@ -21,6 +21,7 @@ from models.platform_schemas import (
     RecruiterVerdict,
 )
 from services.auth_service.dependencies import get_employer_user
+from services.assist_service.summary import summarise_attempt
 from services.proctoring_service.suspicion import score_integrity
 from services.comms_service.mailer import (
     invite_email,
@@ -37,6 +38,7 @@ ASSESSMENTS = "assessments"
 ASSIGNMENTS = "assignments"
 EVENTS = "proctoring_events"
 DECISIONS = "decisions"
+INTERACTIONS = "ai_interactions"
 USERS = "users"
 
 
@@ -83,6 +85,16 @@ async def list_candidates(
             (assessment or {}).get("permissions"),
         )
 
+        # The list view gets the share and nothing else. Per-question
+        # attribution re-reads every agent reply, which is fine once in the
+        # drawer and wasteful fifty times in a table.
+        try:
+            turns = await repo.find(INTERACTIONS, where={"attempt_id": att["id"]})
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not read the assistant log for attempt %s", att["id"])
+            turns = []
+        ai_summary = summarise_attempt(att, turns)
+
         panel.append(
             {
                 "attempt_id": att["id"],
@@ -96,6 +108,13 @@ async def list_candidates(
                 # event type made a blocked copy worth as much as a second
                 # face on camera.
                 "integrity": integrity.to_dict(),
+                "ai_usage": {
+                    "available": ai_summary["available"],
+                    "used": ai_summary["used"],
+                    "total_turns": ai_summary["total_turns"],
+                    "overall_agent_share": ai_summary["overall_agent_share"],
+                    "notable": ai_summary["notable"],
+                },
                 "expired": att.get("expired", False),
                 "submitted_at": att.get("submitted_at"),
                 "verdict": (decision or {}).get("verdict", RecruiterVerdict.PENDING.value),
@@ -115,6 +134,15 @@ async def candidate_detail(
         raise HTTPException(status_code=404, detail="Attempt not found")
     events = await repo.find(EVENTS, where={"attempt_id": attempt_id}, order_by="at", descending=False)
     assessment = await repo.get(ASSESSMENTS, att["assessment_id"])
+    try:
+        ai_turns = await repo.find(INTERACTIONS, where={"attempt_id": attempt_id})
+    except Exception:  # noqa: BLE001
+        # An unreadable assistant log must not take the whole candidate
+        # record away from the reviewer. summarise_attempt reports
+        # "not available" for an empty list, which is the honest reading
+        # when we cannot tell.
+        logger.exception("Could not read the assistant log for attempt %s", attempt_id)
+        ai_turns = []
     decision = await repo.get(DECISIONS, attempt_id)
     return {
         "attempt": att,
@@ -128,6 +156,11 @@ async def candidate_detail(
             att.get("proctoring_summary", {}),
             (assessment or {}).get("permissions"),
         ).to_dict(),
+        # Assistant use and code attribution. A different question from
+        # integrity: not "was anything suspicious" but "how much of this did
+        # they write". Using an agent is permitted, so this is a share with
+        # its matching lines attached, never a verdict.
+        "ai_usage": summarise_attempt(att, ai_turns),
     }
 
 

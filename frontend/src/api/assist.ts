@@ -63,6 +63,8 @@ export function getAssistModes() {
 
 export function askAssistant(body: {
   session_id: string;
+  /** Employer assessments only; lets the recruiter panel attribute the code. */
+  attempt_id?: string;
   message: string;
   mode: AssistMode;
   question_id?: string;

@@ -58,6 +58,12 @@ class AssistRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
     mode: str = Field(assist_modes.DEFAULT_MODE, max_length=16)
     question_id: Optional[str] = Field(None, max_length=128)
+    # Set when this is an employer assessment rather than self-practice.
+    # Stored alongside session_id rather than overloading it: the recruiter
+    # panel looks up by attempt, and a field that means "session, except
+    # when it means attempt" is the kind of thing that reads fine today and
+    # mis-joins quietly in six months.
+    attempt_id: Optional[str] = Field(None, max_length=128)
     code: Optional[str] = Field(None, max_length=50_000)
     language: str = Field("python", max_length=32)
     problem_statement: Optional[str] = Field(None, max_length=10_000)
@@ -143,6 +149,7 @@ async def assist(req: AssistRequest, user: PublicUser = Depends(get_current_user
             INTERACTIONS,
             {
                 "session_id": req.session_id,
+                "attempt_id": req.attempt_id,
                 "question_id": req.question_id,
                 "candidate_user_id": user.id,
                 "candidate_username": user.username,
