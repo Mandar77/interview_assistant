@@ -96,3 +96,54 @@ The honest options, in order of preference:
 CodeQL is deliberately **not** a required merge check. The three required
 checks are Backend, Frontend and Secret scan. A gate that fires on judgement
 calls gets routed around within a week.
+
+---
+
+## Update, 11 December 2026 — the count moved to 65, and one alert was real
+
+Two lessons, recorded because both were mistakes in how this document was
+being used rather than in the code.
+
+**The count is not stable, and "no new alerts" cannot be checked immediately
+after a merge.** I reported "zero new alerts" for a change while CodeQL had
+not yet re-analysed the merged result. Four alerts appeared afterwards. Check
+the count on `main` after the scan completes, not on the PR.
+
+**Re-analysis attributes old lines to new taint paths.** Two of the four new
+`py/log-injection` alerts point at `logger.info` lines that have not changed
+in months (`question_service/routes.py:295`,
+`evaluation_service/routes.py:211`). They appeared because new code brought
+fresh taint into those modules. An alert on an unchanged line is not evidence
+the line was always wrong, and it is not evidence it is newly wrong either.
+
+### `py/log-injection` x3 — false positive, and the sanitiser was half-installed
+
+`JsonFormatter.format` calls `redact(record.getMessage())`. `getMessage()`
+performs the `%`-interpolation, so the fully interpolated message — including
+any user-controlled id — passes through `redact`, which strips `\r\n`, the
+C0 controls, `\x7f` and U+2028/U+2029. CodeQL cannot see this because the
+sanitiser runs in the formatter, not at the call site. Same class as the
+sixty already triaged here.
+
+**But checking it properly turned up a real gap.** `redact` ran only in the
+JSON formatter. Local runs use `json_logs=False`, which installed a plain
+`logging.Formatter` with no redaction at all — so a crafted identifier could
+forge a log line in a developer's terminal, and a token echoed into a message
+was printed in full. Low severity on its own; the problem is the asymmetry.
+"The sanitiser only runs in production" means the behaviour being reasoned
+about in this document was not the behaviour anyone was exercising while
+developing. Fixed: `ReadableFormatter` applies the same `redact`, with a
+regression test.
+
+### `js/missing-origin-check` — false positive, guarded anyway
+
+`pyodideRunner.worker.ts` handles `self.onmessage` without checking
+`event.origin`. The rule is written for `window.addEventListener("message")`,
+where any document can post to any other. A **dedicated** worker is not that:
+its only message port belongs to the script that constructed it, obtaining a
+reference requires same-origin script access, and `event.origin` is empty by
+specification. There is no cross-origin sender to check against.
+
+A shape guard was added regardless — not to satisfy the rule, but because
+without it a malformed message reaches Pyodide as `undefined` and fails as an
+opaque interpreter error instead of a legible one.

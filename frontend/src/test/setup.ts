@@ -28,6 +28,19 @@ Object.defineProperty(window, "matchMedia", {
 
 window.scrollTo = vi.fn();
 
+// jsdom implements window.scrollTo but not Element.prototype.scrollTo, so any
+// component that keeps a scrolling panel pinned to the bottom -- a chat log,
+// a transcript -- throws on its first render here and takes every test in the
+// file with it. Stubbed once rather than guarded in each component.
+// The `in` check narrows Element.prototype to `never` for TypeScript, which
+// knows scrollTo is declared, so the assignment is written through the
+// prototype as a record. The runtime check is the point: jsdom's Element
+// genuinely lacks it even though the DOM lib says otherwise.
+const elementProto = Element.prototype as unknown as Record<string, unknown>;
+if (typeof elementProto.scrollTo !== "function") {
+  elementProto.scrollTo = vi.fn();
+}
+
 // Components are rendered in isolation here, so nothing should reach the
 // network. Any fetch that does is a bug in the test, and failing loudly is
 // better than a silent unhandled rejection or a hung suite.

@@ -14,6 +14,7 @@ import CameraPreview, { BodyLanguageMetrics } from "../components/CameraPreview"
 import CodeEditor from "../components/CodeEditor";
 import TestResults from "../components/TestResults";
 import CodeDefence from "../components/CodeDefence";
+import AiAssistant from "../components/AiAssistant";
 import DiagramCanvas from "../components/DiagramCanvas";
 import ScreenCaptureManager from "../components/ScreenCaptureManager";
 import { Select } from "../ui";
@@ -868,6 +869,19 @@ export default function InterviewRoom() {
                     so there is nothing to prepare, and the answers are
                     spoken through the same transcriber and graded by the
                     same five engines as every other answer. */}
+                {/* Assistant above the defence panel, in the order they are
+                    used: get help, then account for what it produced. The
+                    two together are the point -- permitting an agent is only
+                    a measurement if the explanation is graded against the
+                    code it wrote. */}
+                <AiAssistant
+                  sessionId={sessionId}
+                  questionId={currentQuestion?.id}
+                  code={currentCode}
+                  language={selectedLanguage}
+                  problemStatement={currentQuestion?.question}
+                />
+
                 <CodeDefence
                   questionId={currentQuestion?.id ?? ""}
                   code={currentCode}

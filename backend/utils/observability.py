@@ -122,6 +122,28 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
+class ReadableFormatter(logging.Formatter):
+    """The human-readable format, redacted like the JSON one.
+
+    Local logs used a plain logging.Formatter, so the newline-stripping and
+    key-redaction that `redact` performs ran ONLY in production. A crafted
+    identifier -- an attempt id containing a newline, say -- could therefore
+    forge a log line in a developer's terminal, and a token echoed into a
+    message was printed in full.
+
+    Low severity on its own: it is a developer's own terminal. But "the
+    sanitiser only runs in production" is exactly the asymmetry that makes a
+    later mistake expensive, and it means the behaviour being reasoned about
+    in triage is not the behaviour being exercised while developing.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record))
+
+
 _STANDARD_FIELDS = frozenset(
     logging.LogRecord("", 0, "", 0, "", (), None).__dict__.keys()
 ) | {"message", "asctime", "taskName"}
@@ -141,9 +163,7 @@ def configure_logging(debug: bool, json_logs: bool = True) -> None:
     if json_logs:
         handler.setFormatter(JsonFormatter())
     else:
-        handler.setFormatter(
-            logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-        )
+        handler.setFormatter(ReadableFormatter())
     root.addHandler(handler)
     root.setLevel(logging.DEBUG if debug else logging.INFO)
 

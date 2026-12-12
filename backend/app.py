@@ -511,6 +511,14 @@ app.include_router(ats_router, prefix="/api/v1/ats", tags=["ATS"])
 from services.scheduler_service.routes import router as scheduler_router
 app.include_router(scheduler_router, prefix="/api/v1/scheduler", tags=["Scheduler"])
 
+# In-IDE assistant (beta). Three modes, enforced in code rather than by
+# asking the model nicely, with every turn recorded so a reviewer can see
+# what help was taken. Pairs with the grounded defence grader: permitting an
+# agent and then asking the candidate to account for what it wrote is a
+# measurement, where usage visibility alone is only an observation.
+from services.assist_service.routes import router as assist_router
+app.include_router(assist_router, prefix="/api/v1/assist", tags=["Assistant"])
+
 # =============================================================================
 # Error Handlers
 # =============================================================================

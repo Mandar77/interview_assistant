@@ -165,6 +165,15 @@ jobs:
         working-directory: backend
         run: python tests/test_grounding.py
 
+      # The assistant's modes are enforced in code, not by asking the model
+      # nicely -- "complies most of the time" is not a property you can tell
+      # a recruiter about. These assert the redaction, that an unknown mode
+      # falls back to the restrictive one, and that attribution reports a
+      # share rather than a verdict.
+      - name: Assistant mode and attribution tests
+        working-directory: backend
+        run: python tests/test_assistant.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

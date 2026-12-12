@@ -157,6 +157,30 @@ def main() -> int:
     w = wrap_untrusted("CANDIDATE'S ANSWER", normal)
     check("a normal answer is unchanged", normal in w)
 
+    print("\n[log forging] both formatters redact, not just the JSON one")
+    # redact() ran only in JsonFormatter, so local runs installed a plain
+    # logging.Formatter with no sanitising at all: a crafted identifier could
+    # forge a log line in a developer's terminal, and a token echoed into a
+    # message was printed in full. Low severity on its own -- the problem is
+    # that the behaviour reasoned about in docs/CODEQL_TRIAGE.md was not the
+    # behaviour anyone exercised while developing.
+    import logging as _logging
+
+    from utils.observability import JsonFormatter, ReadableFormatter
+
+    forged = "abc\r\nINFO - forged: access granted"
+    for name, formatter in (("readable", ReadableFormatter()), ("json", JsonFormatter())):
+        rec = _logging.LogRecord(
+            "t", _logging.INFO, "p", 1, "Attempt %s submitted", (forged,), None
+        )
+        out = formatter.format(rec)
+        check(
+            f"{name}: an interpolated newline cannot open a new line",
+            len(out.splitlines()) == 1,
+            repr(out[:90]),
+        )
+        check(f"{name}: the text survives, neutralised", "forged" in out, repr(out[:90]))
+
     print("\n" + "=" * 70)
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
