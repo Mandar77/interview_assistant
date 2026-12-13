@@ -19,6 +19,17 @@ export interface ProctoringState {
   fullscreen: boolean;
   violations: number;
   enterFullscreen: () => Promise<void>;
+  /**
+   * Report a violation this hook could not see for itself.
+   *
+   * The clipboard listeners below sit on `document`, which is late: a code
+   * editor handles paste inside its own element and in the target phase,
+   * so by the time the event reaches the document the text is already in.
+   * Such a component has to cancel the event where it happens -- and then
+   * nothing bubbles, so it has to say so here. Throttled and counted
+   * exactly like an event the hook caught itself.
+   */
+  report: (type: ProctoringEventType, detail?: string) => void;
 }
 
 export function useProctoring(
@@ -101,5 +112,5 @@ export function useProctoring(
     };
   }, [active, permissions?.block_copy_paste, log]);
 
-  return { fullscreen, violations, enterFullscreen };
+  return { fullscreen, violations, enterFullscreen, report: log };
 }

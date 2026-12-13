@@ -27,7 +27,12 @@ import { useAuth } from "../../auth/AuthContext";
 import { useProctoring } from "../../hooks/useProctoring";
 import AiAssistant from "../../components/AiAssistant";
 import AssistAttribution from "../../components/AssistAttribution";
+import AttemptCodeWorkspace, {
+  questionLanguage,
+  starterFor,
+} from "../../components/AttemptCodeWorkspace";
 import AttemptDefence from "../../components/AttemptDefence";
+import { disposeRunner } from "../../lib/codeRunner";
 import { formatRemaining, useAttemptClock } from "../../hooks/useAttemptClock";
 import { Badge, Button, Textarea } from "../../ui";
 
@@ -58,7 +63,11 @@ export default function AttemptRunner() {
   const [error, setError] = useState("");
 
   const permissions = assessment?.permissions ?? null;
-  const { fullscreen, violations, enterFullscreen } = useProctoring(attemptId, permissions, started);
+  const { fullscreen, violations, enterFullscreen, report } = useProctoring(
+    attemptId,
+    permissions,
+    started,
+  );
 
   const questions = useMemo(() => (assessment?.sections ?? []).flatMap((s) => s.questions), [assessment]);
 
@@ -78,7 +87,15 @@ export default function AttemptRunner() {
       if (q.type === "mcq")
         return { question_id: q.id, type: "mcq", selected_option_ids: current[q.id] ? [current[q.id]] : [] };
       if (q.type === "coding")
-        return { question_id: q.id, type: "coding", code: current[q.id] || "", language: "python" };
+        return {
+          question_id: q.id,
+          type: "coding",
+          code: current[q.id] || "",
+          // The question's own language rather than a hardcoded "python".
+          // Unchanged for every question that ships no starter code, which
+          // is what the constant was standing in for.
+          language: questionLanguage(q),
+        };
       return { question_id: q.id, type: q.type, transcript: current[q.id] || "" };
     });
   }, []);
@@ -132,15 +149,27 @@ export default function AttemptRunner() {
 
       // Put back whatever the last snapshot held. Mapped out of the wire
       // shape and back into the one the inputs use.
-      if (res.restored_answers?.length) {
-        const restored: Record<string, any> = {};
-        for (const a of res.restored_answers) {
-          if (a.type === "mcq") restored[a.question_id] = a.selected_option_ids?.[0] ?? "";
-          else if (a.type === "coding") restored[a.question_id] = a.code ?? "";
-          else restored[a.question_id] = a.transcript ?? "";
-        }
-        setAnswers(restored);
+      const restored: Record<string, any> = {};
+      for (const a of res.restored_answers ?? []) {
+        if (a.type === "mcq") restored[a.question_id] = a.selected_option_ids?.[0] ?? "";
+        else if (a.type === "coding") restored[a.question_id] = a.code ?? "";
+        else restored[a.question_id] = a.transcript ?? "";
       }
+
+      // Seed coding questions from their starter code -- but only where the
+      // candidate has nothing of their own. A resumed attempt whose snapshot
+      // holds an empty string for a question is someone who deleted the
+      // scaffold on purpose, and putting it back would overwrite a decision
+      // with a default. Hence the `in` check rather than a falsy one.
+      for (const section of res.assessment.sections ?? []) {
+        for (const q of section.questions) {
+          if (q.type !== "coding" || q.id in restored) continue;
+          const starter = starterFor(q);
+          if (starter) restored[q.id] = starter;
+        }
+      }
+
+      if (Object.keys(restored).length) setAnswers(restored);
 
       setStarted(true);
       if (res.assessment.permissions?.force_fullscreen) await enterFullscreen();
@@ -151,6 +180,10 @@ export default function AttemptRunner() {
 
   useEffect(() => () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    // One owner for the shared Pyodide worker. Several coding questions can
+    // be on screen at once and they share one interpreter, so the teardown
+    // belongs to the screen rather than to any one of them.
+    disposeRunner();
   }, []);
 
   const setAnswer = (qid: string, value: any) => {
@@ -409,13 +442,30 @@ export default function AttemptRunner() {
                     );
                   })}
                 </div>
+              ) : q.type === "coding" ? (
+                /* A real editor, the question's own starter code, and the
+                   sample tests the backend was already sending and nobody
+                   was reading. See AttemptCodeWorkspace for why the run is
+                   local-only and why the clipboard guard lives there. */
+                <AttemptCodeWorkspace
+                  question={q}
+                  value={answers[q.id] ?? ""}
+                  onChange={(code) => setAnswer(q.id, code)}
+                  blockCopyPaste={Boolean(permissions?.block_copy_paste)}
+                  onClipboardBlocked={(action) =>
+                    report(
+                      action === "paste" ? "paste_blocked" : "copy_blocked",
+                      `${action} attempt in the code editor`,
+                    )
+                  }
+                />
               ) : (
                 <Textarea
-                  rows={q.type === "coding" ? 8 : 5}
+                  rows={5}
                   value={answers[q.id] || ""}
                   onChange={(e) => setAnswer(q.id, e.target.value)}
-                  placeholder={q.type === "coding" ? "Write your solution…" : "Type your answer…"}
-                  className={q.type === "coding" ? "font-mono text-sm" : "text-sm"}
+                  placeholder="Type your answer…"
+                  className="text-sm"
                 />
               )}
 
