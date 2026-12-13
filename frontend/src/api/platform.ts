@@ -123,6 +123,43 @@ export interface AssessmentTemplate {
   created_at: string;
 }
 
+/**
+ * A question in the org's reusable library.
+ *
+ * A superset of AssessmentQuestion: title, tags and difficulty are how an
+ * author FINDS a question, and they are dropped when one is copied into an
+ * assessment. `difficulty` is null when nobody labelled it — never inferred,
+ * because a filter is only useful if its labels mean something.
+ */
+export interface BankQuestion {
+  id: string;
+  org_id: string;
+  title: string;
+  difficulty: string | null;
+  tags: string[];
+  type: QuestionType;
+  prompt: string;
+  options?: MCQOption[] | null;
+  starter_code?: Record<string, string> | null;
+  test_cases?: any[] | null;
+  expected_duration_mins: number;
+  scoring_mode: ScoringMode;
+  max_score: number;
+  skill_tags: string[];
+  evaluation_criteria: string[];
+  created_at: string;
+  /** Built-ins live in code: they cannot be edited or deleted. */
+  built_in: boolean;
+}
+
+export interface BankListing {
+  questions: BankQuestion[];
+  /** Every tag in the whole bank with its count — not just the filtered slice. */
+  tags: { tag: string; count: number }[];
+  /** How many questions the bank holds in total, before filtering. */
+  total: number;
+}
+
 export interface Assessment {
   id: string;
   org_id: string;
@@ -515,6 +552,40 @@ export const assessmentApi = {
     api.get<Assignment[]>(`/assessments/${id}/assignments`).then((r) => r.data),
   saveAsTemplate: (id: string, name: string, description?: string) =>
     api.post(`/assessments/${id}/save-as-template`, { name, description }).then((r) => r.data),
+  bank: (filters: { q?: string; tags?: string; difficulty?: string; type?: string } = {}) =>
+    api
+      .get<BankListing>("/assessments/bank/list", {
+        // Only the filters that are actually set: an empty string reads as
+        // "match nothing" on the far side of some query parsers.
+        params: Object.fromEntries(
+          Object.entries(filters).filter(([, v]) => v),
+        ),
+      })
+      .then((r) => r.data),
+  saveToBank: (body: {
+    title: string;
+    type: string;
+    prompt: string;
+    difficulty?: string;
+    tags?: string[];
+    options?: unknown[] | null;
+    starter_code?: Record<string, string> | null;
+    test_cases?: unknown[] | null;
+    expected_duration_mins?: number;
+    scoring_mode?: string;
+    max_score?: number;
+    skill_tags?: string[];
+    evaluation_criteria?: string[];
+  }) => api.post<BankQuestion>("/assessments/bank", body).then((r) => r.data),
+  deleteFromBank: (questionId: string) =>
+    api.delete(`/assessments/bank/${questionId}`).then((r) => r.data),
+  addFromBank: (assessmentId: string, questionId: string, sectionId?: string) =>
+    api
+      .post<Assessment>(`/assessments/${assessmentId}/add-from-bank`, {
+        question_id: questionId,
+        section_id: sectionId,
+      })
+      .then((r) => r.data),
   templates: () =>
     api.get<AssessmentTemplate[]>("/assessments/templates/list").then((r) => r.data),
   fromTemplate: (templateId: string) =>

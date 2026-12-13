@@ -249,6 +249,15 @@ jobs:
         working-directory: backend
         run: python tests/test_scorecards.py
 
+      # Questions only existed inside an assessment, so reuse meant copying a
+      # whole one. These assert that adding from the bank takes a COPY --
+      # editing the library afterwards must not reach into an assessment
+      # already sent to candidates -- that difficulty is what the author said
+      # and never inferred, and that built-ins cannot be deleted.
+      - name: Question bank tests
+        working-directory: backend
+        run: python tests/test_question_bank.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

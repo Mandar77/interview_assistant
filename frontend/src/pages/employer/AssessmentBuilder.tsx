@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Plus, Save, Sparkles, Upload } from "lucide-react";
+import { ArrowLeft, Library, Plus, Save, Sparkles, Upload } from "lucide-react";
 import {
   assessmentApi,
   type Assessment,
@@ -17,6 +17,7 @@ import {
   type AssessmentQuestion,
 } from "../../api/platform";
 import { Badge, Button, Card, Input, Label, PageLoader, Select, Textarea } from "../../ui";
+import QuestionBank from "./QuestionBank";
 import ThemeToggle from "../../theme/ThemeToggle";
 
 const PERMISSION_LABELS: { key: keyof AssessmentPermissions; label: string; hint: string }[] = [
@@ -38,6 +39,10 @@ export default function AssessmentBuilder() {
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState("");
+
+  // Which section a bank question is going into. An empty string means
+  // "a new one", which is what an empty assessment needs.
+  const [bankTarget, setBankTarget] = useState<string | null>(null);
 
   const [jd, setJd] = useState("");
   const [interviewType, setInterviewType] = useState("technical");
@@ -143,6 +148,42 @@ export default function AssessmentBuilder() {
     }
   };
 
+  /**
+   * Put a question into the library.
+   *
+   * The title is asked for rather than taken from the prompt: a prompt is
+   * what a candidate reads and is often several paragraphs, and a library
+   * whose entries are each a wall of text is one nobody scans twice.
+   */
+  const saveQuestionToBank = async (question: AssessmentQuestion) => {
+    const title = prompt("Name this question for the bank:", question.prompt.slice(0, 60));
+    if (!title?.trim()) return;
+    const tags = window.prompt("Tags, comma separated (optional):", question.skill_tags.join(", "));
+    const difficulty = window.prompt("Difficulty — easy, medium or hard (optional):", "");
+    try {
+      await assessmentApi.saveToBank({
+        title: title.trim(),
+        type: question.type,
+        prompt: question.prompt,
+        // Sent as typed; the backend drops anything it does not recognise
+        // rather than guessing, so a typo becomes "unrated" and not "hard".
+        difficulty: difficulty?.trim() || undefined,
+        tags: (tags ?? "").split(",").map((t) => t.trim()).filter(Boolean),
+        options: question.options ?? null,
+        starter_code: question.starter_code ?? null,
+        test_cases: question.test_cases ?? null,
+        expected_duration_mins: question.expected_duration_mins,
+        scoring_mode: question.scoring_mode,
+        max_score: question.max_score,
+        skill_tags: question.skill_tags,
+        evaluation_criteria: question.evaluation_criteria,
+      });
+      alert("Saved to the question bank.");
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Could not save it to the bank.");
+    }
+  };
+
   const saveTemplate = async () => {
     const name = prompt("Template name:", assessment.title);
     if (!name) return;
@@ -182,6 +223,14 @@ export default function AssessmentBuilder() {
           </div>
         </div>
       </header>
+
+      <QuestionBank
+        open={bankTarget !== null}
+        onClose={() => setBankTarget(null)}
+        assessmentId={assessment.id}
+        sectionId={bankTarget || undefined}
+        onAdded={setAssessment}
+      />
 
       <main className="mx-auto grid max-w-6xl gap-6 px-5 py-6 lg:grid-cols-3">
         {/* Left: builder */}
@@ -239,22 +288,41 @@ export default function AssessmentBuilder() {
               Sections{" "}
               <span className="text-sm font-normal text-[var(--text-muted)]">· {totalQuestions} questions</span>
             </h2>
-            <Button variant="secondary" size="sm" onClick={addMcqSection} leftIcon={<Plus size={15} />}>
-              Add MCQ section
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setBankTarget("")}
+                leftIcon={<Library size={15} />}
+              >
+                Add from bank
+              </Button>
+              <Button variant="secondary" size="sm" onClick={addMcqSection} leftIcon={<Plus size={15} />}>
+                Add MCQ section
+              </Button>
+            </div>
           </div>
 
           {assessment.sections.length === 0 ? (
             <Card className="px-5 py-10 text-center">
               <p className="text-sm text-[var(--text-muted)]">
-                No questions yet. Generate from a JD above, or add an MCQ section.
+                No questions yet. Pick one from the question bank, generate from a JD
+                above, or add an MCQ section.
               </p>
             </Card>
           ) : (
             assessment.sections.map((section) => (
               <Card key={section.id}>
-                <div className="border-b border-[var(--border)] px-5 py-3">
+                <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
                   <h3 className="text-sm font-semibold text-[var(--text-secondary)]">{section.title}</h3>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setBankTarget(section.id)}
+                    leftIcon={<Library size={14} />}
+                  >
+                    Add from bank
+                  </Button>
                 </div>
                 <ul className="divide-y divide-[var(--border)]">
                   {section.questions.map((q, i) => (
@@ -264,6 +332,18 @@ export default function AssessmentBuilder() {
                         <span className="text-xs text-[var(--text-muted)]">
                           {q.scoring_mode} · {q.max_score} pts
                         </span>
+                        {/* The other half of the library. A bank an author
+                            can only take from fills up with five built-ins
+                            and nothing else. */}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto"
+                          onClick={() => saveQuestionToBank(q)}
+                          leftIcon={<Library size={13} />}
+                        >
+                          Save to bank
+                        </Button>
                       </div>
                       <p className="text-sm text-[var(--text)]">
                         <span className="text-[var(--text-muted)]">{i + 1}.</span> {q.prompt}
