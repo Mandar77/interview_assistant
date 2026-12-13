@@ -28,6 +28,7 @@ interface AuthState {
     full_name?: string;
     role: UserRole;
     organization_name?: string;
+    invite_token?: string;
   }) => Promise<PublicUser>;
   logout: () => Promise<void>;
 }

@@ -520,6 +520,27 @@ export interface AuditListing {
   actions: string[];
 }
 
+/** One invite into an organisation, as its admin sees it. */
+export interface OrgInvite {
+  id: string;
+  email: string;
+  role: string;
+  invited_by_username: string | null;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+  state: "pending" | "accepted" | "revoked" | "expired";
+}
+
+export interface OrgMember {
+  id: string;
+  username: string;
+  full_name: string | null;
+  role: string;
+  is_you: boolean;
+}
+
 export type ProctoringEventType =
   | "tab_switch"
   | "fullscreen_exit"
@@ -542,7 +563,35 @@ export const authApi = {
     full_name?: string;
     role: UserRole;
     organization_name?: string;
+    /** Joining an existing org. Decides BOTH the org and the role; `role`
+     *  and `organization_name` above are ignored when it is present. */
+    invite_token?: string;
   }) => api.post<TokenResponse>("/auth/signup", body).then((r) => r.data),
+
+  /** What the holder of an invite link may be told, before they have an account. */
+  previewInvite: (token: string) =>
+    api
+      .get<{
+        state: "pending" | "accepted" | "revoked" | "expired" | "unknown";
+        org_name?: string;
+        email?: string;
+        role?: string;
+        expires_at?: string;
+        detail?: string;
+      }>(`/auth/org/invites/${encodeURIComponent(token)}/preview`)
+      .then((r) => r.data),
+
+  /** Invite one person. The token comes back HERE AND NOWHERE ELSE. */
+  createInvite: (email: string, role: string) =>
+    api
+      .post<{ invite: OrgInvite; token: string }>("/auth/org/invites", { email, role })
+      .then((r) => r.data),
+  invites: () =>
+    api.get<{ invites: OrgInvite[] }>("/auth/org/invites").then((r) => r.data.invites),
+  revokeInvite: (id: string) =>
+    api.delete(`/auth/org/invites/${id}`).then((r) => r.data),
+  members: () =>
+    api.get<{ members: OrgMember[] }>("/auth/org/members").then((r) => r.data.members),
 
   login: (body: { email_or_username: string; password: string }) =>
     api.post<TokenResponse>("/auth/login", body).then((r) => r.data),

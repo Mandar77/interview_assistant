@@ -67,6 +67,23 @@ class SignupRequest(BaseModel):
     full_name: Optional[str] = None
     role: UserRole = UserRole.CANDIDATE
     organization_name: Optional[str] = None  # required for employer_admin signup
+    # Joining an existing organisation instead of creating one.
+    #
+    # When present it decides BOTH the org and the role, and `role` and
+    # `organization_name` above are ignored. Letting the request pick either
+    # alongside a token would mean an invite to review could be redeemed for
+    # an admin account, which is the one thing an invite must not do.
+    invite_token: Optional[str] = None
+
+
+class OrgInviteRequest(BaseModel):
+    """An admin asking for a link that lets one person join their org."""
+
+    email: EmailStr
+    #: employer_member or employer_admin. Anything else becomes
+    #: employer_member -- the failure mode of a typo should be too little
+    #: privilege, never too much.
+    role: str = "employer_member"
 
 
 class LoginRequest(BaseModel):
