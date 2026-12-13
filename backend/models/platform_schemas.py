@@ -188,6 +188,13 @@ class Assessment(BaseModel):
     setup_guides: List[SetupGuide] = Field(default_factory=list)
     job_description: Optional[str] = None
     template_id: Optional[str] = None
+    # What a reviewer's scorecard asks about. None means the built-in set in
+    # services/comms_service/scorecards.py, which is what every assessment
+    # authored before scorecards existed uses. An author with their own
+    # rubric names it here; an author without one is better served by four
+    # generic axes than by an empty scorecard that makes each reviewer
+    # invent their own and then compare incomparable numbers.
+    scorecard_criteria: Optional[List[str]] = None
     # How long a candidate gets, in minutes. None means "add up the questions",
     # which is what every assessment authored before this field existed does.
     # An author who wants a tighter or looser window sets it explicitly.
@@ -352,6 +359,40 @@ class DecisionRequest(BaseModel):
     verdict: RecruiterVerdict
     note: Optional[str] = None
     send_email: bool = False
+
+
+class ReviewRequest(BaseModel):
+    """One reviewer's structured opinion on one attempt.
+
+    Separate from DecisionRequest because they are different acts. A decision
+    is singular and goes to the candidate; a review is one person's reading
+    and there may be several, which is exactly what the panel had no way to
+    hold -- a second decision used to overwrite the first in place.
+    """
+
+    attempt_id: str
+    #: `pending` is rejected by the route. A review with no opinion in it is
+    #: not a review, and filing one would add a row to the count that says
+    #: nothing to whoever reads the summary.
+    verdict: RecruiterVerdict
+    #: criterion name -> 1..4. Anything the assessment does not ask about, or
+    #: outside the scale, is dropped rather than stored.
+    ratings: Dict[str, int] = Field(default_factory=dict)
+    note: Optional[str] = None
+
+
+class Review(BaseModel):
+    """A stored review. One per reviewer per attempt, upserted by that pair."""
+
+    id: str
+    attempt_id: str
+    org_id: str
+    reviewer_id: str
+    reviewer_username: str
+    verdict: str
+    ratings: Dict[str, int] = Field(default_factory=dict)
+    note: Optional[str] = None
+    submitted_at: str = Field(default_factory=_now)
 
 
 class ATSWebhookPayload(BaseModel):

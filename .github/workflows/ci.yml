@@ -240,6 +240,15 @@ jobs:
         working-directory: backend
         run: python tests/test_insights.py
 
+      # A decision row's id IS the attempt id and it is upserted, so the
+      # second recruiter to press a verdict overwrote the first in place
+      # with no record that a first opinion existed. These assert that two
+      # reviews coexist, that a reviewer cannot read anybody else's before
+      # filing their own, and that one review never reads as a consensus.
+      - name: Scorecard and multi-reviewer tests
+        working-directory: backend
+        run: python tests/test_scorecards.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

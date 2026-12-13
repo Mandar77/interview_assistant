@@ -19,14 +19,17 @@ from models.platform_schemas import (
     DecisionRequest,
     PublicUser,
     RecruiterVerdict,
+    ReviewRequest,
 )
 from services.auth_service.dependencies import get_employer_user
 from services.assist_service.summary import summarise_attempt
 from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service import similarity as sim
 from services.proctoring_service.suspicion import score_integrity
+from services.proctoring_service.timing import iso, utc_now
 from services.comms_service import benchmark as bench
 from services.comms_service import insights
+from services.comms_service import scorecards
 from services.comms_service.mailer import (
     invite_email,
     result_email,
@@ -42,6 +45,7 @@ ASSESSMENTS = "assessments"
 ASSIGNMENTS = "assignments"
 EVENTS = "proctoring_events"
 DECISIONS = "decisions"
+REVIEWS = "reviews"
 INTERACTIONS = "ai_interactions"
 USERS = "users"
 
@@ -237,6 +241,12 @@ async def list_candidates(
         cohort = _cohort_similarity(attempts, assessment_cache[assessment_id])
         standings = bench.Cohort(attempts)
 
+    # One read for the whole org's reviews, indexed by attempt. A review
+    # carries org_id, so this costs one query however many rows the panel has.
+    reviews_by_attempt: dict = {}
+    for review in await repo.find(REVIEWS, where={"org_id": user.org_id}):
+        reviews_by_attempt.setdefault(review.get("attempt_id"), []).append(review)
+
     panel = []
     for att in attempts:
         decision = await repo.get(DECISIONS, att["id"])
@@ -289,6 +299,14 @@ async def list_candidates(
                     "overall_agent_share": ai_summary["overall_agent_share"],
                     "notable": ai_summary["notable"],
                 },
+                # How many people have reviewed this, and whether they
+                # agree. Counts, never an average -- two advances and a
+                # reject is the thing a reviewer needs to see, and a mean
+                # of three verdicts is highest exactly when it matters most.
+                "review": scorecards.summarise(
+                    reviews_by_attempt.get(att["id"], []),
+                    scorecards.criteria_for(assessment),
+                ),
                 # Where this score sits among everyone who took the same
                 # assessment. `compared: false` means there was nobody to
                 # compare against -- which a reviewer reads very differently
@@ -335,6 +353,10 @@ async def candidate_detail(
         logger.exception("Could not read the assistant log for attempt %s", attempt_id)
         ai_turns = []
     decision = await repo.get(DECISIONS, attempt_id)
+
+    reviews = await repo.find(REVIEWS, where={"attempt_id": attempt_id, "org_id": user.org_id})
+    criteria = scorecards.criteria_for(assessment)
+    own_review = any(r.get("reviewer_id") == user.id for r in reviews)
 
     # The drawer compares this attempt against the rest of its assessment.
     # It has to load the cohort to do so -- there is no such thing as the
@@ -401,6 +423,16 @@ async def candidate_detail(
         "ai_usage": summarise_attempt(
             att, ai_turns, assistant_offered=_assistant_offered(assessment)
         ),
+        # Reviews. `others` is empty until this reviewer has filed their
+        # own -- see scorecards.visible_to. The count is always honest, so
+        # "nobody else has looked at this" and "two people have and you
+        # cannot see them yet" are distinguishable.
+        "review": {
+            **scorecards.visible_to(reviews, user.id),
+            "summary": scorecards.summarise(reviews, criteria) if own_review else None,
+            "criteria": criteria,
+            "rating_labels": scorecards.RATING_LABELS,
+        },
         # The defence, with every question, answer and grounding note. The
         # drawer prints the answers in full: a grounding score with nothing
         # under it is an accusation a reviewer cannot check, and this is the
@@ -432,6 +464,12 @@ async def record_decision(
         "verdict": req.verdict.value,
         "note": req.note,
         "decided_by": user.id,
+        "decided_by_username": user.username,
+        # A decision is singular and replaces the last one, which is correct
+        # -- but it used to be the ONLY record, so a second recruiter erased
+        # the first without trace. The individual opinions now live in
+        # `reviews`; this says who made the final call and when.
+        "decided_at": iso(utc_now()),
     }
     # upsert, not insert: a recruiter may change their verdict, and the
     # decision id IS the attempt id. insert() hit the primary key on the
@@ -458,6 +496,60 @@ async def record_decision(
             email_result = {"status": "skipped", "reason": "no email or verdict not emailable"}
 
     return {"decision": decision, "email": email_result}
+
+
+@router.post("/review")
+async def record_review(
+    req: ReviewRequest, user: PublicUser = Depends(get_employer_user)
+):
+    """File this reviewer's own structured review of one attempt.
+
+    Upserted on (attempt, reviewer), so revisiting your own scorecard edits
+    it rather than adding a second one -- and so nobody else's is touched.
+    That is the whole point: a decision row's id IS the attempt id, so the
+    second recruiter to press a verdict used to overwrite the first in place,
+    with no record that a first opinion had existed.
+    """
+    repo = get_repository()
+    att = await repo.get(ATTEMPTS, req.attempt_id)
+    if not att or att.get("org_id") != user.org_id:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+
+    if req.verdict.value not in scorecards.REVIEW_VERDICTS:
+        raise HTTPException(
+            status_code=400,
+            detail="A review needs a verdict. Leave it unfiled rather than filing a blank one.",
+        )
+
+    assessment = await repo.get(ASSESSMENTS, att["assessment_id"])
+    criteria = scorecards.criteria_for(assessment)
+
+    review = {
+        # One per reviewer per attempt. Composite rather than a fresh uuid so
+        # a reviewer editing their own cannot accidentally file a second.
+        "id": f"{req.attempt_id}:{user.id}",
+        "attempt_id": req.attempt_id,
+        "org_id": user.org_id,
+        "reviewer_id": user.id,
+        "reviewer_username": user.username,
+        "verdict": req.verdict.value,
+        "ratings": scorecards.clean_ratings(req.ratings, criteria),
+        "note": (req.note or "")[: scorecards.MAX_NOTE_CHARS] or None,
+        "submitted_at": iso(utc_now()),
+    }
+    await repo.upsert(REVIEWS, review)
+
+    reviews = await repo.find(
+        REVIEWS, where={"attempt_id": req.attempt_id, "org_id": user.org_id}
+    )
+    return {
+        "review": review,
+        # Filing yours is what unlocks everybody else's, so they come back
+        # with the response rather than needing a second round trip.
+        **scorecards.visible_to(reviews, user.id),
+        "summary": scorecards.summarise(reviews, criteria),
+        "criteria": criteria,
+    }
 
 
 # =============================================================================
