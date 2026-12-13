@@ -345,6 +345,67 @@ export interface CandidatePanelRow {
   verdict: string;
 }
 
+/**
+ * Org-level figures for the insights page.
+ *
+ * Every rate here is nullable and every count has its denominator beside it.
+ * `not_monitored` is deliberately outside `levels`: an attempt nobody was
+ * watching is not a clean one, and folding it in is the single most
+ * misleading thing this page could do.
+ */
+export interface OrgInsights {
+  scope: {
+    assessment_id: string | null;
+    assessment_title: string | null;
+    /** How many assessments these numbers span. */
+    assessments: number;
+  };
+  totals: {
+    invited: number;
+    started: number;
+    submitted: number;
+    reviewed: number;
+    /** Of the submitted: how many ran out of time. Still scored. */
+    expired: number;
+  };
+  outcomes: {
+    advance: number;
+    schedule_live: number;
+    reject: number;
+    /** Undecided and explicitly pending together: one reviewer's queue. */
+    pending: number;
+    decided: number;
+    /** Over decisions made, never over attempts. Null when nobody decided. */
+    advance_rate: number | null;
+  };
+  scores: {
+    scored: number;
+    /** Finished but with no score: scoring failed, or every question is manual. */
+    unscored: number;
+    median: number | null;
+    lowest: number | null;
+    highest: number | null;
+    distribution: { from: number; to: number; count: number }[];
+  };
+  integrity: {
+    monitored: number;
+    /** No proctoring was switched on. NOT the same as a clean result. */
+    not_monitored: number;
+    levels: Record<string, number>;
+    flagged: number;
+    /** Attempts in which each signal fired at least once, not event totals. */
+    signals: { type: string; attempts: number; share: number | null }[];
+  };
+  defence: {
+    asked: number;
+    statuses: Record<string, number>;
+    graded: number;
+    median_score: number | null;
+    /** Explanations that did not match the submitted code. A prompt, not a verdict. */
+    off_code: number;
+  };
+}
+
 export type ProctoringEventType =
   | "tab_switch"
   | "fullscreen_exit"
@@ -514,6 +575,12 @@ export const recruiterApi = {
   candidates: (assessment_id?: string) =>
     api
       .get<CandidatePanelRow[]>("/recruiter/candidates", {
+        params: assessment_id ? { assessment_id } : {},
+      })
+      .then((r) => r.data),
+  analytics: (assessment_id?: string) =>
+    api
+      .get<OrgInsights>("/recruiter/analytics", {
         params: assessment_id ? { assessment_id } : {},
       })
       .then((r) => r.data),

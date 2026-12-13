@@ -232,6 +232,14 @@ jobs:
         working-directory: backend
         run: python tests/test_cohort_benchmark.py
 
+      # Org-level figures. Aggregates hide the rows they were computed over,
+      # which is what makes one easy to misread, so most of these assert a
+      # refusal: nobody-was-watching is not clean, never-asked is not
+      # refused, unscored is not zero, and there is no invented pass mark.
+      - name: Employer analytics tests
+        working-directory: backend
+        run: python tests/test_insights.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
