@@ -23,7 +23,16 @@ import ThemeToggle from "../../theme/ThemeToggle";
 const PERMISSION_LABELS: { key: keyof AssessmentPermissions; label: string; hint: string }[] = [
   { key: "require_mic", label: "Microphone", hint: "Record spoken answers" },
   { key: "require_camera", label: "Camera", hint: "Body-language signals" },
-  { key: "require_screen_share", label: "Screen share", hint: "Capture the workspace" },
+  // Honest hint. This asks the browser for screen access and nothing
+  // records or scores the result -- ScreenCaptureManager exists but is
+  // mounted only in the practice interview, where it feeds diagram analysis.
+  // It used to claim "Capture the workspace", which is what an author read
+  // before turning it on and believing the attempt was watched.
+  {
+    key: "require_screen_share",
+    label: "Screen share",
+    hint: "Prompts for screen access — nothing is recorded yet",
+  },
   { key: "force_fullscreen", label: "Force fullscreen", hint: "Detect exits" },
   { key: "block_tab_switch", label: "Block tab switching", hint: "Flag focus loss" },
   { key: "block_copy_paste", label: "Block copy / paste", hint: "Prevent pasting" },
