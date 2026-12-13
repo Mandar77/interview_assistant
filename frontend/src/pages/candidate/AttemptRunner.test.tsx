@@ -68,6 +68,27 @@ vi.mock("../../api/assist", () => ({
   getAttemptAttribution: (...a: unknown[]) => getAttemptAttribution(...a),
 }));
 
+// Monaco is a ~5 MB editor that paints to a canvas and measures real fonts.
+// jsdom has neither, and this file is about what the runner does with an
+// answer, not about how the editor renders one. The stand-in keeps the same
+// contract -- seeded from initialCode, reports every change -- so the
+// restore, autosave and submit assertions below still mean what they say.
+vi.mock("../../components/CodeEditor", () => ({
+  default: ({
+    initialCode,
+    onChange,
+  }: {
+    initialCode?: string;
+    onChange?: (code: string) => void;
+  }) => (
+    <textarea
+      data-testid="code-editor"
+      value={initialCode ?? ""}
+      onChange={(e) => onChange?.(e.target.value)}
+    />
+  ),
+}));
+
 const navigate = vi.fn();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
@@ -235,6 +256,113 @@ describe("resuming", () => {
     const user = userEvent.setup();
     await begin(user);
     expect(screen.queryByText(/picked up where you left off/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("the code a candidate starts from", () => {
+  /** The same assessment, with the coding question carrying starter code. */
+  function withStarter(over: Record<string, unknown> = {}) {
+    return startResponse({
+      assessment: {
+        ...ASSESSMENT,
+        sections: [
+          {
+            ...ASSESSMENT.sections[0],
+            questions: [
+              ASSESSMENT.sections[0].questions[0],
+              {
+                ...ASSESSMENT.sections[0].questions[1],
+                starter_code: { python: "def rev(xs):\n    pass\n" },
+              },
+            ],
+          },
+        ],
+      },
+      ...over,
+    });
+  }
+
+  it("puts the question's starter code in the editor", async () => {
+    startAttempt.mockResolvedValue(withStarter());
+    const user = userEvent.setup();
+    await begin(user);
+    expect(screen.getByTestId("code-editor")).toHaveValue("def rev(xs):\n    pass\n");
+  });
+
+  it("submits the starter code untouched if the candidate never edits it", async () => {
+    startAttempt.mockResolvedValue(withStarter());
+    submit.mockResolvedValue({ overall_score: 50 });
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0][1]).toContainEqual({
+      question_id: "q2",
+      type: "coding",
+      code: "def rev(xs):\n    pass\n",
+      language: "python",
+    });
+  });
+
+  it("never overwrites work the candidate already has", async () => {
+    startAttempt.mockResolvedValue(
+      withStarter({
+        resumed: true,
+        restored_answers: [{ question_id: "q2", type: "coding", code: "def rev(xs): return xs" }],
+      }),
+    );
+    const user = userEvent.setup();
+    await begin(user);
+    expect(screen.getByTestId("code-editor")).toHaveValue("def rev(xs): return xs");
+  });
+
+  it("leaves a scaffold the candidate deleted deleted", async () => {
+    // An empty snapshot is a decision, not an absence. Reseeding here would
+    // put back something someone cleared on purpose, on every reload.
+    startAttempt.mockResolvedValue(
+      withStarter({
+        resumed: true,
+        restored_answers: [{ question_id: "q2", type: "coding", code: "" }],
+      }),
+    );
+    const user = userEvent.setup();
+    await begin(user);
+    expect(screen.getByTestId("code-editor")).toHaveValue("");
+  });
+
+  it("submits the question's own language, not a hardcoded one", async () => {
+    startAttempt.mockResolvedValue(
+      startResponse({
+        assessment: {
+          ...ASSESSMENT,
+          sections: [
+            {
+              ...ASSESSMENT.sections[0],
+              questions: [
+                ASSESSMENT.sections[0].questions[0],
+                {
+                  ...ASSESSMENT.sections[0].questions[1],
+                  starter_code: { java: "class S {}" },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    submit.mockResolvedValue({ overall_score: 50 });
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0][1]).toContainEqual({
+      question_id: "q2",
+      type: "coding",
+      code: "class S {}",
+      language: "java",
+    });
   });
 });
 
