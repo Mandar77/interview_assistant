@@ -51,6 +51,7 @@ from fastapi import HTTPException  # noqa: E402
 
 from db import get_repository  # noqa: E402
 from models.platform_schemas import (  # noqa: E402
+    JoinRequest,
     OrgInviteRequest,
     RecruiterVerdict,
     ReviewRequest,
@@ -172,6 +173,16 @@ def _signup(**kw):
     return asyncio.run(auth.signup(SignupRequest(**kw)))
 
 
+def _join(**kw):
+    """Accepting an invite. A different endpoint from signup, deliberately.
+
+    `/signup` creates an account AND an organisation; this joins one. They
+    also carry very different rate limits, because open signup is driveable
+    by anybody and this needs a token an admin created.
+    """
+    return asyncio.run(auth.join(JoinRequest(**kw)))
+
+
 def _admin(tag):
     return _signup(email=f"{tag}-admin@example.com", username=f"admin-{tag}",
                    password=PW, role=UserRole.EMPLOYER_ADMIN,
@@ -189,8 +200,8 @@ def test_an_invited_colleague_lands_in_the_same_org():
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com")
 
-    joined = _signup(email=f"{tag}-two@example.com", username=f"two-{tag}",
-                     password=PW, invite_token=made["token"])
+    joined = _join(email=f"{tag}-two@example.com", username=f"two-{tag}",
+                   password=PW, invite_token=made["token"])
 
     # The whole point: one org, two people.
     check("the new account is in the inviter's org",
@@ -206,24 +217,29 @@ def test_the_invite_decides_the_role_not_the_request():
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com", role="employer_member")
 
-    # The request asks for admin. The invite says member. The invite wins --
-    # otherwise an invite to review is redeemable for an admin account.
-    joined = _signup(email=f"{tag}-two@example.com", username=f"two-{tag}",
-                     password=PW, role=UserRole.EMPLOYER_ADMIN,
-                     organization_name="Somewhere Else",
-                     invite_token=made["token"])
-    check("a request asking for admin still gets member",
+    # There is no role field to ask with. JoinRequest does not have one,
+    # because the invite decides -- offering it would invite a choice the
+    # server discards, and an invite to review must never be redeemable for
+    # an admin account.
+    check("JoinRequest cannot carry a role", "role" not in JoinRequest.model_fields,
+          str(list(JoinRequest.model_fields)))
+    check("nor an organisation name",
+          "organization_name" not in JoinRequest.model_fields,
+          str(list(JoinRequest.model_fields)))
+
+    joined = _join(email=f"{tag}-two@example.com", username=f"two-{tag}",
+                   password=PW, invite_token=made["token"])
+    check("the account gets the invite's role",
           joined.user.role == UserRole.EMPLOYER_MEMBER, str(joined.user.role))
-    check("and an organization_name in the request is ignored",
-          joined.user.org_id == admin.user.org_id)
+    check("and the inviter's org", joined.user.org_id == admin.user.org_id)
 
 
 def test_an_admin_can_be_invited_when_that_is_what_was_meant():
     tag = uuid.uuid4().hex[:8]
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com", role="employer_admin")
-    joined = _signup(email=f"{tag}-two@example.com", username=f"two-{tag}",
-                     password=PW, invite_token=made["token"])
+    joined = _join(email=f"{tag}-two@example.com", username=f"two-{tag}",
+                   password=PW, invite_token=made["token"])
     check("an admin invite confers admin",
           joined.user.role == UserRole.EMPLOYER_ADMIN, str(joined.user.role))
 
@@ -232,11 +248,11 @@ def test_an_invite_is_single_use():
     tag = uuid.uuid4().hex[:8]
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com")
-    _signup(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
-            invite_token=made["token"])
+    _join(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
+          invite_token=made["token"])
     try:
-        _signup(email=f"{tag}-three@example.com", username=f"three-{tag}",
-                password=PW, invite_token=made["token"])
+        _join(email=f"{tag}-three@example.com", username=f"three-{tag}",
+              password=PW, invite_token=made["token"])
         check("a used invite cannot be used again", False, "no error raised")
     except HTTPException as exc:
         check("a used invite cannot be used again",
@@ -248,8 +264,8 @@ def test_an_invite_is_bound_to_one_address():
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com")
     try:
-        _signup(email=f"{tag}-someone-else@example.com", username=f"else-{tag}",
-                password=PW, invite_token=made["token"])
+        _join(email=f"{tag}-someone-else@example.com", username=f"else-{tag}",
+              password=PW, invite_token=made["token"])
         check("a forwarded link is not an invitation", False, "no error raised")
     except HTTPException as exc:
         check("a forwarded link is not an invitation",
@@ -262,8 +278,8 @@ def test_a_revoked_invite_is_refused():
     made = _invite(admin.user, f"{tag}-two@example.com")
     asyncio.run(auth.revoke_invite(made["invite"]["id"], admin.user))
     try:
-        _signup(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
-                invite_token=made["token"])
+        _join(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
+              invite_token=made["token"])
         check("a revoked invite is refused", False, "no error raised")
     except HTTPException as exc:
         check("a revoked invite is refused",
@@ -274,8 +290,8 @@ def test_a_nonsense_token_is_refused():
     tag = uuid.uuid4().hex[:8]
     _admin(tag)
     try:
-        _signup(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
-                invite_token="not-a-real-token")
+        _join(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
+              invite_token="not-a-real-token")
         check("a made-up token is refused", False, "no error raised")
     except HTTPException as exc:
         check("a made-up token is refused", exc.status_code == 400, exc.detail)
@@ -285,8 +301,8 @@ def test_only_an_admin_may_invite():
     tag = uuid.uuid4().hex[:8]
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com")
-    member = _signup(email=f"{tag}-two@example.com", username=f"two-{tag}",
-                     password=PW, invite_token=made["token"])
+    member = _join(email=f"{tag}-two@example.com", username=f"two-{tag}",
+                   password=PW, invite_token=made["token"])
     try:
         _invite(member.user, f"{tag}-three@example.com")
         check("a member cannot invite anybody else", False, "no error raised")
@@ -344,8 +360,8 @@ def test_the_member_list_shows_the_org():
     tag = uuid.uuid4().hex[:8]
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com")
-    _signup(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
-            invite_token=made["token"])
+    _join(email=f"{tag}-two@example.com", username=f"two-{tag}", password=PW,
+          invite_token=made["token"])
 
     listing = asyncio.run(auth.list_members(admin.user))
     names = [m["username"] for m in listing["members"]]
@@ -366,8 +382,8 @@ def _two_reviewers():
     tag = uuid.uuid4().hex[:8]
     admin = _admin(tag)
     made = _invite(admin.user, f"{tag}-two@example.com")
-    member = _signup(email=f"{tag}-two@example.com", username=f"two-{tag}",
-                     password=PW, invite_token=made["token"])
+    member = _join(email=f"{tag}-two@example.com", username=f"two-{tag}",
+                   password=PW, invite_token=made["token"])
 
     repo = get_repository()
     assessment_id, attempt_id = f"ass-{tag}", f"att-{tag}"

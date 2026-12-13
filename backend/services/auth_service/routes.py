@@ -15,6 +15,7 @@ from utils.errors import internal_error
 
 from db import get_repository
 from models.platform_schemas import (
+    JoinRequest,
     LoginRequest,
     OrgInviteRequest,
     Organization,
@@ -86,30 +87,7 @@ async def signup(req: SignupRequest):
         raise HTTPException(status_code=409, detail="Username already taken")
 
     org_id = None
-    role = req.role
-    invite = None
-
-    if req.invite_token:
-        # Joining somebody's organisation. The invite decides the org AND the
-        # role; nothing from the request body influences either, because an
-        # invite to review must not be redeemable for an admin account.
-        matches = await repo.find(
-            INVITES, where={"token_hash": org_invites.digest(req.invite_token)}
-        )
-        invite = matches[0] if matches else None
-        invite_state = org_invites.state(invite)
-        if invite_state != "pending":
-            raise HTTPException(status_code=400, detail=org_invites.refusal(invite_state))
-        # Bound to one address. A forwarded link is not an invitation.
-        if not org_invites.acceptable_by(invite, req.email):
-            raise HTTPException(
-                status_code=400,
-                detail="That invite was sent to a different email address.",
-            )
-        org_id = invite["org_id"]
-        role = UserRole(invite["role"])
-
-    elif req.role == UserRole.EMPLOYER_ADMIN:
+    if req.role == UserRole.EMPLOYER_ADMIN:
         if not req.organization_name:
             raise HTTPException(
                 status_code=400,
@@ -126,21 +104,79 @@ async def signup(req: SignupRequest):
         email=req.email,
         username=req.username,
         full_name=req.full_name,
+        role=req.role,
+        org_id=org_id,
+        password_hash=hash_password(req.password),
+    )
+    doc = await repo.insert(USERS, user.model_dump())
+
+    if org_id:
+        await repo.update(ORGS, org_id, {"created_by": user.id})
+
+    token = create_access_token(user.id, user.role.value, org_id)
+    return TokenResponse(access_token=token, user=_public(doc))
+
+
+@router.post("/join", response_model=TokenResponse)
+async def join(req: JoinRequest):
+    """Create an account inside the organisation that invited you.
+
+    The order of the checks is the point. A garbage token must cost one
+    indexed lookup and nothing else -- `validate_password` reaches the breach
+    corpus over the network and `hash_password` is Argon2id, which is
+    deliberately expensive and runs on a 0.1-CPU instance. Doing either before
+    knowing the token is real would turn a loop of random tokens into a way to
+    exhaust the box, which matters more here than on /signup because this
+    endpoint is deliberately the loosest of the three.
+    """
+    repo = get_repository()
+
+    matches = await repo.find(
+        INVITES, where={"token_hash": org_invites.digest(req.invite_token)}
+    )
+    invite = matches[0] if matches else None
+    invite_state = org_invites.state(invite)
+    if invite_state != "pending":
+        raise HTTPException(status_code=400, detail=org_invites.refusal(invite_state))
+    # Bound to one address. A forwarded link is not an invitation.
+    if not org_invites.acceptable_by(invite, req.email):
+        raise HTTPException(
+            status_code=400,
+            detail="That invite was sent to a different email address.",
+        )
+
+    if await repo.find(USERS, where={"email": req.email}):
+        raise HTTPException(status_code=409, detail="Email already registered")
+    if await repo.find(USERS, where={"username": req.username}):
+        raise HTTPException(status_code=409, detail="Username already taken")
+
+    try:
+        await validate_password(req.password)
+    except PasswordRejected as exc:
+        raise internal_error(exc, "Request", 422)
+
+    # The invite decides both. Nothing in the request can influence either,
+    # which is why neither is a field on JoinRequest.
+    org_id = invite["org_id"]
+    role = UserRole(invite["role"])
+
+    user = User(
+        email=req.email,
+        username=req.username,
+        full_name=req.full_name,
         role=role,
         org_id=org_id,
         password_hash=hash_password(req.password),
     )
     doc = await repo.insert(USERS, user.model_dump())
 
-    if invite is not None:
-        # Single use. Marked AFTER the account exists, so a failed signup
-        # leaves the invite usable rather than burning it.
-        await repo.update(INVITES, invite["id"], {
-            "accepted_at": _now_iso(),
-            "accepted_by": user.id,
-        })
-    elif org_id:
-        await repo.update(ORGS, org_id, {"created_by": user.id})
+    # Single use, marked AFTER the account exists: a signup that fails on the
+    # last step leaves the invite usable rather than burning it.
+    await repo.update(INVITES, invite["id"], {
+        "accepted_at": _now_iso(),
+        "accepted_by": user.id,
+    })
+    logger.info("org invite accepted", extra={"invite_id": invite["id"]})
 
     token = create_access_token(user.id, role.value, org_id)
     return TokenResponse(access_token=token, user=_public(doc))

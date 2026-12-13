@@ -28,7 +28,13 @@ interface AuthState {
     full_name?: string;
     role: UserRole;
     organization_name?: string;
-    invite_token?: string;
+  }) => Promise<PublicUser>;
+  join: (body: {
+    email: string;
+    username: string;
+    password: string;
+    full_name?: string;
+    invite_token: string;
   }) => Promise<PublicUser>;
   logout: () => Promise<void>;
 }
@@ -70,6 +76,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const join = useCallback<AuthState["join"]>(async (body) => {
+    const res = await authApi.join(body);
+    setToken(res.access_token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const logout = useCallback(async () => {
     // Tell the server first, so the token is dead rather than merely
     // forgotten -- but clear locally regardless of what the server says.
@@ -86,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, signup, join, logout }}>
       {children}
     </AuthContext.Provider>
   );

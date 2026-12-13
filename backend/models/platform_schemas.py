@@ -67,13 +67,32 @@ class SignupRequest(BaseModel):
     full_name: Optional[str] = None
     role: UserRole = UserRole.CANDIDATE
     organization_name: Optional[str] = None  # required for employer_admin signup
-    # Joining an existing organisation instead of creating one.
-    #
-    # When present it decides BOTH the org and the role, and `role` and
-    # `organization_name` above are ignored. Letting the request pick either
-    # alongside a token would mean an invite to review could be redeemed for
-    # an admin account, which is the one thing an invite must not do.
-    invite_token: Optional[str] = None
+
+
+class JoinRequest(BaseModel):
+    """Joining an organisation somebody invited you to.
+
+    Separate from SignupRequest rather than a flag on it, for three reasons.
+
+    There is no `role` and no `organization_name`: the invite decides both,
+    so offering the fields would invite a choice the server discards -- and
+    an invite to review must never be redeemable for an admin account.
+
+    It is a different act. `/signup` creates an account AND an organisation;
+    this joins one that exists.
+
+    And it has a different abuse profile, which is the practical one. Open
+    signup is driveable by anybody, so it is limited to five per fifteen
+    minutes. This needs a 256-bit token an authenticated admin created, bound
+    to one address, single use and expiring -- so it carries the loosest of
+    the credential limits and onboarding a team stops taking an afternoon.
+    """
+
+    email: EmailStr
+    username: str = Field(..., min_length=3, max_length=40)
+    password: str = Field(..., min_length=15, max_length=72)
+    full_name: Optional[str] = None
+    invite_token: str
 
 
 class OrgInviteRequest(BaseModel):

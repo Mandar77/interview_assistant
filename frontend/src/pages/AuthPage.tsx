@@ -19,7 +19,7 @@ type Mode = "login" | "signup";
 
 export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode }) {
   const navigate = useNavigate();
-  const { login, signup } = useAuth();
+  const { login, signup, join } = useAuth();
 
   const [mode, setMode] = useState<Mode>(initialMode);
   const [role, setRole] = useState<UserRole>("candidate");
@@ -63,19 +63,22 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
     setError("");
     setBusy(true);
     try {
+      // Three acts, not two. Joining an organisation somebody invited you
+      // to is its own endpoint: it takes no role and no organisation name
+      // because the invite decides both, and it is rate limited far more
+      // loosely because it needs a token an admin created.
       const user =
         mode === "login"
           ? await login(email || username, password)
-          : await signup({
-              email,
-              username,
-              password,
-              role,
-              organization_name: role === "employer_admin" ? orgName : undefined,
-              // Present only when joining. The server ignores `role` and
-              // `organization_name` above when it is.
-              invite_token: joining ? inviteToken : undefined,
-            });
+          : joining
+            ? await join({ email, username, password, invite_token: inviteToken })
+            : await signup({
+                email,
+                username,
+                password,
+                role,
+                organization_name: role === "employer_admin" ? orgName : undefined,
+              });
       navigate(routeForRole(user.role));
     } catch (err: any) {
       setError(err?.response?.data?.detail || "Something went wrong. Please try again.");

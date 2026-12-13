@@ -297,6 +297,15 @@ jobs:
         working-directory: backend
         run: python tests/test_org_invites.py
 
+      # The limiter had no tests, and the bug lived exactly there: buckets
+      # are keyed by rule NAME, and login and signup shared one while
+      # refilling it at different rates -- so one login request turned a
+      # five-minute wait into a full signup budget. A limiter that is too
+      # generous looks exactly like one that is working.
+      - name: Rate limit tests
+        working-directory: backend
+        run: python tests/test_rate_limit.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

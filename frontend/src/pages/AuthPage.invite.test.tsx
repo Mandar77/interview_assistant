@@ -37,8 +37,9 @@ vi.mock("../api/platform", () => ({
 
 const signup = vi.fn();
 const login = vi.fn();
+const join = vi.fn();
 vi.mock("../auth/AuthContext", () => ({
-  useAuth: () => ({ login, signup }),
+  useAuth: () => ({ login, signup, join }),
 }));
 
 function renderPage() {
@@ -61,7 +62,8 @@ beforeEach(() => {
     role: "employer_member",
     expires_at: "2026-02-08T00:00:00Z",
   });
-  signup.mockResolvedValue({ role: "employer_member" });
+  signup.mockResolvedValue({ role: "employer_admin" });
+  join.mockResolvedValue({ role: "employer_member" });
 });
 
 describe("arriving with an invite link", () => {
@@ -102,7 +104,7 @@ describe("arriving with an invite link", () => {
     expect(screen.queryByPlaceholderText("Acme Inc.")).not.toBeInTheDocument();
   });
 
-  it("sends the token, so the server joins rather than creates", async () => {
+  it("joins rather than signs up, which is a different endpoint", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByTestId("invite-banner");
@@ -111,12 +113,19 @@ describe("arriving with an invite link", () => {
     await user.type(screen.getByPlaceholderText(/at least 8 characters/i), "a-long-enough-passphrase");
     await user.click(screen.getByRole("button", { name: /create account/i }));
 
-    await waitFor(() => expect(signup).toHaveBeenCalled());
-    expect(signup.mock.calls[0][0]).toMatchObject({
+    await waitFor(() => expect(join).toHaveBeenCalled());
+    expect(join.mock.calls[0][0]).toMatchObject({
       email: "bob@example.com",
       username: "bob",
       invite_token: "tok-123",
     });
+    // /signup creates an organisation and is limited to five per fifteen
+    // minutes. Routing a colleague through it is what made onboarding a
+    // team take an afternoon.
+    expect(signup).not.toHaveBeenCalled();
+    // No role and no organisation name: the invite decides both.
+    expect(join.mock.calls[0][0]).not.toHaveProperty("role");
+    expect(join.mock.calls[0][0]).not.toHaveProperty("organization_name");
   });
 
   it("hides the organisation field even if Employer was clicked first", async () => {
@@ -184,8 +193,11 @@ describe("a link that will not work", () => {
     await user.type(screen.getByPlaceholderText(/at least 8 characters/i), "a-long-enough-passphrase");
     await user.click(screen.getByRole("button", { name: /create account/i }));
 
+    // A link the preview already refused falls back to ordinary signup
+    // rather than sending a token the server will reject anyway.
     await waitFor(() => expect(signup).toHaveBeenCalled());
-    expect(signup.mock.calls[0][0].invite_token).toBeUndefined();
+    expect(signup.mock.calls[0][0]).not.toHaveProperty("invite_token");
+    expect(join).not.toHaveBeenCalled();
   });
 
   it("survives a preview that never answers", async () => {
@@ -202,5 +214,6 @@ describe("the ordinary signup, with no invite", () => {
     await screen.findByRole("button", { name: /sign in/i });
     expect(previewInvite).not.toHaveBeenCalled();
     expect(screen.queryByTestId("invite-banner")).not.toBeInTheDocument();
+    expect(join).not.toHaveBeenCalled();
   });
 });
