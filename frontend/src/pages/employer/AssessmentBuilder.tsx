@@ -370,6 +370,32 @@ export default function AssessmentBuilder() {
 
         {/* Right: settings rail */}
         <div className="space-y-5">
+          {/* Reviewer-side policy, deliberately NOT among the proctoring
+              permissions below: those describe the candidate's environment,
+              this describes what the people reading the results are shown. */}
+          <Card>
+            <div className="border-b border-[var(--border)] px-5 py-4">
+              <h2 className="text-base font-semibold text-[var(--text)]">Review</h2>
+            </div>
+            <label className="flex cursor-pointer items-start justify-between gap-3 px-5 py-4">
+              <span>
+                <span className="text-sm font-medium text-[var(--text)]">Blind review</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-[var(--text-muted)]">
+                  Hide each candidate's name until the reviewer has filed their own
+                  review of them. The same moment that releases other reviewers'
+                  scorecards.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-[var(--accent)]"
+                aria-label="Blind review"
+                checked={!!assessment.blind_review}
+                onChange={() => patch({ blind_review: !assessment.blind_review })}
+              />
+            </label>
+          </Card>
+
           <Card>
             <div className="border-b border-[var(--border)] px-5 py-4">
               <h2 className="text-base font-semibold text-[var(--text)]">Proctoring & permissions</h2>

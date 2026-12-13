@@ -171,6 +171,10 @@ export interface Assessment {
   setup_guides: any[];
   job_description?: string;
   created_at: string;
+  /** Hide the candidate's name from a reviewer until they have filed their
+   *  own review of that attempt — the same condition that releases other
+   *  people's reviews. */
+  blind_review?: boolean;
 }
 
 export interface Assignment {
@@ -375,6 +379,10 @@ export interface CandidatePanelRow {
   benchmark?: CohortStanding;
   /** How many have reviewed it and whether they agree. Absent on older responses. */
   review?: ReviewSummary;
+  /** True when `candidate_username` is a stand-in, because this reviewer has
+   *  not filed their own review of this attempt yet. Absent on older
+   *  responses. A pseudonym with no explanation reads as a bug. */
+  blinded?: boolean;
   /** True when the window closed before the candidate submitted. */
   expired?: boolean;
   /** Whether they could account for what they submitted. Absent on older

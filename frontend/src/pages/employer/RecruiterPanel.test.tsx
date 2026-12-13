@@ -1440,3 +1440,59 @@ describe("several opinions on one candidate", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("blind review", () => {
+  it("marks a blinded row and says why, once, above the table", async () => {
+    candidates.mockResolvedValue([
+      row({ candidate_username: "Candidate 7A3F2B", blinded: true }),
+    ]);
+    renderPage();
+    await screen.findByText("Candidate 7A3F2B");
+
+    expect(screen.getByTestId("blind-notice")).toHaveTextContent(
+      /names are hidden.*until you file your own review/i,
+    );
+    expect(
+      screen.getByLabelText(/name hidden until you file your review/i),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing when no row is blinded", async () => {
+    renderPage();
+    await screen.findByText("dana");
+    // A standing notice about a rule that is not in force would make every
+    // panel in the product look like it was hiding something.
+    expect(screen.queryByTestId("blind-notice")).not.toBeInTheDocument();
+  });
+
+  it("says nothing when only some rows are blinded and this one is not", async () => {
+    candidates.mockResolvedValue([row({ blinded: false })]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(screen.queryByTestId("blind-notice")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/name hidden until you file your review/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("marks the drawer too, because that is where the reading happens", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        attempt: {
+          id: "at1",
+          candidate_username: "Candidate 7A3F2B",
+          overall_score: 72,
+          scoring: { per_question: [] },
+        },
+        blinded: true,
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+    // Blinding the table and not the drawer would be blinding nothing.
+    expect(
+      screen.getAllByLabelText(/name hidden until you file your review/i).length,
+    ).toBeGreaterThan(0);
+  });
+});
