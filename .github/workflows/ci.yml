@@ -286,6 +286,17 @@ jobs:
         working-directory: backend
         run: python tests/test_assessment_patch.py
 
+      # An organisation could only ever have ONE user -- signup minted a new
+      # org for every employer admin and gave everybody else none -- which
+      # made the multi-reviewer halves of scorecards and blind review
+      # unreachable in production. These assert the invite is single-use,
+      # bound to one address, expiring, revocable, and cannot be redeemed for
+      # more privilege than it was issued with; then drive two real reviewers
+      # through the features that needed them.
+      - name: Organisation invite tests
+        working-directory: backend
+        run: python tests/test_org_invites.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

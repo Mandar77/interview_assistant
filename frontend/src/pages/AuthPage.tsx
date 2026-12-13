@@ -6,11 +6,11 @@
  * backdrop and a brand/feature rail on wider screens. Fully themed.
  */
 
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowRight, Briefcase, User } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowRight, Briefcase, User, UserCheck } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import type { UserRole } from "../api/platform";
+import { authApi, type UserRole } from "../api/platform";
 import { Button, Input, Label } from "../ui";
 import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
@@ -30,6 +30,32 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  /* ── Joining somebody's organisation ──
+     The link carries a token. It decides the org AND the role, so when one
+     is present the account-type switch and the organisation field are both
+     beside the point and are hidden rather than left there to mislead. */
+  const [params] = useSearchParams();
+  const inviteToken = params.get("invite") || "";
+  const [invite, setInvite] = useState<Awaited<
+    ReturnType<typeof authApi.previewInvite>
+  > | null>(null);
+
+  useEffect(() => {
+    if (!inviteToken) return;
+    setMode("signup");
+    authApi
+      .previewInvite(inviteToken)
+      .then((preview) => {
+        setInvite(preview);
+        // Prefill the address the invite names. It is the only one that will
+        // be accepted, so making somebody type it is a trap, not a check.
+        if (preview.state === "pending" && preview.email) setEmail(preview.email);
+      })
+      .catch(() => setInvite({ state: "unknown", detail: "That invite link is not valid." }));
+  }, [inviteToken]);
+
+  const joining = Boolean(inviteToken) && invite?.state === "pending";
+
   const routeForRole = (r: UserRole) => (r === "candidate" ? "/workspace" : "/employer");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -46,6 +72,9 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
               password,
               role,
               organization_name: role === "employer_admin" ? orgName : undefined,
+              // Present only when joining. The server ignores `role` and
+              // `organization_name` above when it is.
+              invite_token: joining ? inviteToken : undefined,
             });
       navigate(routeForRole(user.role));
     } catch (err: any) {
@@ -109,7 +138,40 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
               </p>
             </div>
 
-            {mode === "signup" && (
+            {/* What is being joined, and by whom. Shown before the form so
+                somebody who was forwarded a link that is not for them learns
+                it here rather than after filling in a password. */}
+            {inviteToken && invite && (
+              <div
+                className={
+                  invite.state === "pending"
+                    ? "mb-5 rounded-[var(--radius-panel)] border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-3"
+                    : "mb-5 rounded-[var(--radius-panel)] border border-[var(--error)] bg-[var(--error-soft)] px-4 py-3"
+                }
+                data-testid="invite-banner"
+                role={invite.state === "pending" ? undefined : "alert"}
+              >
+                {invite.state === "pending" ? (
+                  <>
+                    <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--accent-on-soft)]">
+                      <UserCheck size={14} aria-hidden />
+                      Joining {invite.org_name} as{" "}
+                      {invite.role === "employer_admin" ? "an admin" : "a reviewer"}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--accent-on-soft)]">
+                      This invite is for {invite.email}. Signing up with any other address
+                      will not work.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm text-[var(--error)]">
+                    {invite.detail || "That invite link is not valid."}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {mode === "signup" && !joining && (
               <div className="mb-5 grid grid-cols-2 gap-2">
                 {([
                   { r: "candidate", label: "Candidate", icon: <User size={15} /> },
@@ -158,7 +220,7 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
                 </div>
               )}
 
-              {mode === "signup" && role === "employer_admin" && (
+              {mode === "signup" && role === "employer_admin" && !joining && (
                 <div>
                   <Label>Organization</Label>
                   <Input

@@ -16,6 +16,7 @@ from utils.errors import internal_error
 from db import get_repository
 from models.platform_schemas import (
     LoginRequest,
+    OrgInviteRequest,
     Organization,
     PublicUser,
     SignupRequest,
@@ -23,7 +24,8 @@ from models.platform_schemas import (
     User,
     UserRole,
 )
-from services.auth_service.dependencies import get_current_user
+from services.auth_service import org_invites
+from services.auth_service.dependencies import get_current_user, get_employer_user
 from services.auth_service.password_policy import (
     PasswordRejected,
     validate_password,
@@ -41,11 +43,16 @@ router = APIRouter()
 
 USERS = "users"
 ORGS = "organizations"
+INVITES = "org_invites"
 
 
 def _slugify(name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     return slug or "org"
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _public(user_doc: dict) -> PublicUser:
@@ -79,7 +86,30 @@ async def signup(req: SignupRequest):
         raise HTTPException(status_code=409, detail="Username already taken")
 
     org_id = None
-    if req.role == UserRole.EMPLOYER_ADMIN:
+    role = req.role
+    invite = None
+
+    if req.invite_token:
+        # Joining somebody's organisation. The invite decides the org AND the
+        # role; nothing from the request body influences either, because an
+        # invite to review must not be redeemable for an admin account.
+        matches = await repo.find(
+            INVITES, where={"token_hash": org_invites.digest(req.invite_token)}
+        )
+        invite = matches[0] if matches else None
+        invite_state = org_invites.state(invite)
+        if invite_state != "pending":
+            raise HTTPException(status_code=400, detail=org_invites.refusal(invite_state))
+        # Bound to one address. A forwarded link is not an invitation.
+        if not org_invites.acceptable_by(invite, req.email):
+            raise HTTPException(
+                status_code=400,
+                detail="That invite was sent to a different email address.",
+            )
+        org_id = invite["org_id"]
+        role = UserRole(invite["role"])
+
+    elif req.role == UserRole.EMPLOYER_ADMIN:
         if not req.organization_name:
             raise HTTPException(
                 status_code=400,
@@ -96,16 +126,23 @@ async def signup(req: SignupRequest):
         email=req.email,
         username=req.username,
         full_name=req.full_name,
-        role=req.role,
+        role=role,
         org_id=org_id,
         password_hash=hash_password(req.password),
     )
     doc = await repo.insert(USERS, user.model_dump())
 
-    if org_id:
+    if invite is not None:
+        # Single use. Marked AFTER the account exists, so a failed signup
+        # leaves the invite usable rather than burning it.
+        await repo.update(INVITES, invite["id"], {
+            "accepted_at": _now_iso(),
+            "accepted_by": user.id,
+        })
+    elif org_id:
         await repo.update(ORGS, org_id, {"created_by": user.id})
 
-    token = create_access_token(user.id, user.role.value, org_id)
+    token = create_access_token(user.id, role.value, org_id)
     return TokenResponse(access_token=token, user=_public(doc))
 
 
@@ -171,6 +208,144 @@ async def logout(user: PublicUser = Depends(get_current_user)):
 async def me(user: PublicUser = Depends(get_current_user)):
     """Return the currently authenticated user."""
     return user
+
+
+# =============================================================================
+# Organisation membership
+# =============================================================================
+
+async def _admin(user: PublicUser) -> PublicUser:
+    """Only an org admin may change who is in the org.
+
+    `get_employer_user` lets members through, which is right for reading
+    candidates and wrong for handing out memberships -- otherwise anybody you
+    invite to review can invite anybody else.
+    """
+    if user.role != UserRole.EMPLOYER_ADMIN:
+        raise HTTPException(
+            status_code=403, detail="Only an organisation admin can manage members"
+        )
+    return user
+
+
+@router.post("/org/invites")
+async def create_invite(
+    req: OrgInviteRequest, user: PublicUser = Depends(get_employer_user)
+):
+    """Invite one person into the caller's organisation.
+
+    The plaintext token is returned HERE AND NOWHERE ELSE -- only its digest
+    is stored, so the link cannot be shown again and is reissued instead.
+    """
+    await _admin(user)
+    repo = get_repository()
+    email = org_invites.normalise_email(req.email)
+
+    if await repo.find(USERS, where={"email": email}):
+        # An invite can only create a new account. Flipping an existing one
+        # into an org would change somebody's privileges on the say-so of a
+        # third party, and a candidate account carries submissions.
+        raise HTTPException(
+            status_code=409,
+            detail="Someone already has an account with that email address.",
+        )
+
+    org = await repo.get(ORGS, user.org_id)
+    invite, token = org_invites.build(
+        org_id=user.org_id,
+        org_name=(org or {}).get("name"),
+        email=email,
+        role=req.role,
+        invited_by=user.id,
+        invited_by_username=user.username,
+    )
+    await repo.insert(INVITES, invite)
+    logger.info(
+        "org invite created",
+        extra={"org_id": user.org_id, "invite_id": invite["id"], "role": invite["role"]},
+    )
+    return {
+        "invite": {k: v for k, v in invite.items() if k != "token_hash"},
+        # Shown once. See services/auth_service/org_invites.py.
+        "token": token,
+    }
+
+
+@router.get("/org/invites")
+async def list_invites(user: PublicUser = Depends(get_employer_user)):
+    """Pending and past invites for the caller's organisation."""
+    await _admin(user)
+    repo = get_repository()
+    rows = await repo.find(INVITES, where={"org_id": user.org_id})
+    return {"invites": org_invites.for_admin(rows)}
+
+
+@router.delete("/org/invites/{invite_id}")
+async def revoke_invite(
+    invite_id: str, user: PublicUser = Depends(get_employer_user)
+):
+    """Cancel an invite that has not been accepted."""
+    await _admin(user)
+    repo = get_repository()
+    invite = await repo.get(INVITES, invite_id)
+    if not invite or invite.get("org_id") != user.org_id:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    if org_invites.state(invite) == "accepted":
+        # The account already exists; cancelling the invite would not remove
+        # it, and saying "revoked" would imply it had.
+        raise HTTPException(
+            status_code=409,
+            detail="That invite was already accepted. Remove the member instead.",
+        )
+    await repo.update(INVITES, invite_id, {"revoked_at": _now_iso()})
+    return {"revoked": invite_id}
+
+
+@router.get("/org/invites/{token}/preview")
+async def preview_invite(token: str):
+    """What the holder of a link may be told, before they have an account.
+
+    Unauthenticated by necessity -- the point is to render a signup page for
+    somebody who has no account yet. It returns the org NAME, the role and the
+    address the invite names, and nothing about the organisation's work.
+    """
+    repo = get_repository()
+    matches = await repo.find(INVITES, where={"token_hash": org_invites.digest(token)})
+    if not matches:
+        # Same shape as an expired one: a prober must not be able to tell a
+        # wrong token from a real-but-stale one.
+        return {"state": "unknown", "detail": org_invites.refusal("unknown")}
+    view = org_invites.preview(matches[0])
+    if view["state"] != "pending":
+        view["detail"] = org_invites.refusal(view["state"])
+    return view
+
+
+@router.get("/org/members")
+async def list_members(user: PublicUser = Depends(get_employer_user)):
+    """Who is in the caller's organisation.
+
+    Readable by members as well as admins: knowing who else can see a
+    candidate's submission is not a privileged fact, and the panel already
+    names reviewers on every scorecard.
+    """
+    repo = get_repository()
+    rows = await repo.find(USERS, where={"org_id": user.org_id})
+    return {
+        "members": sorted(
+            (
+                {
+                    "id": r["id"],
+                    "username": r.get("username"),
+                    "full_name": r.get("full_name"),
+                    "role": r.get("role"),
+                    "is_you": r["id"] == user.id,
+                }
+                for r in rows
+            ),
+            key=lambda m: (m["role"] != "employer_admin", str(m["username"] or "")),
+        )
+    }
 
 
 @router.get("/health")
