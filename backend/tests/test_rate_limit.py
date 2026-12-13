@@ -34,7 +34,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import inspect  # noqa: E402
 import logging  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
@@ -45,19 +44,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import utils.rate_limit as rl  # noqa: E402
 
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = _failed = 0
-#: Which test functions actually ran. The runner at the bottom lists them by
-#: hand, which is readable and easy to forget -- a test defined and never
-#: listed is worse than no test, because the file looks like it covers
-#: something it does not. This file shipped one for about four minutes.
+#: Which test functions actually recorded a check. See suite_guard.
 _ran: set = set()
-
-
 def check(name, ok, detail=""):
     global _passed, _failed
-    caller = inspect.stack()[1].function
-    if caller.startswith("test_"):
-        _ran.add(caller)
+    note_caller(_ran)
     if ok:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -343,18 +337,10 @@ if __name__ == "__main__":
     test_health_is_never_limited()
 
     print("\n" + "=" * 62)
-    # Every test_* in this module has to have run. Catches the one failure
-    # mode the explicit list above invites: writing a test and forgetting to
-    # add it, which is silent and leaves the file looking more thorough than
-    # it is.
-    defined = {k for k, v in list(globals().items())
-               if k.startswith("test_") and callable(v)}
-    for name in sorted(defined - _ran):
-        _failed += 1
-        print(f"  [FAIL] {name} is defined but never runs -- add it to the runner")
-
     # "RESULTS:" is load-bearing: run_all_tests.py treats a suite that
     # exits 0 without one as having proved nothing.
+    report_unrun(globals(), _ran)
+
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 62)
     sys.exit(1 if _failed else 0)

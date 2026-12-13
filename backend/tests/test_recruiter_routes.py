@@ -40,11 +40,16 @@ from db import get_repository  # noqa: E402
 from models.platform_schemas import PublicUser  # noqa: E402
 from services.comms_service import routes as comms  # noqa: E402
 
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = _failed = 0
+#: Which test functions actually recorded a check. See suite_guard.
+_ran: set = set()
 
 
 def check(name, ok, detail=""):
     global _passed, _failed
+    note_caller(_ran)
     if ok:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -467,6 +472,8 @@ def main():
     test_a_cohort_of_one_is_not_a_comparison()
 
     print("\n" + "=" * 70)
+    report_unrun(globals(), _ran)
+
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
     return 1 if _failed else 0

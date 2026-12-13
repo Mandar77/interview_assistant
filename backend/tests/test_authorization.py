@@ -46,11 +46,16 @@ PASSWORD = "correct-horse-battery-staple"
 # so these use a normal one.
 RUN = uuid.uuid4().hex[:8]
 
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = _failed = 0
+#: Which test functions actually recorded a check. See suite_guard.
+_ran: set = set()
 
 
 def check(name, ok, detail=""):
     global _passed, _failed
+    note_caller(_ran)
     if ok:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -212,6 +217,8 @@ def main():
           client.post("/api/v1/auth/logout").status_code == 401)
 
     print("\n" + "=" * 70)
+    report_unrun(globals(), _ran)
+
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
     return 1 if _failed else 0

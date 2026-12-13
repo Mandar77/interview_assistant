@@ -43,7 +43,11 @@ from services.question_service.defence import (  # noqa: E402
     generate_defence_questions,
 )
 
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = _failed = 0
+#: Which test functions actually recorded a check. See suite_guard.
+_ran: set = set()
 
 SOLUTION = """def two_sum(nums, target):
     seen = {}
@@ -57,6 +61,7 @@ SOLUTION = """def two_sum(nums, target):
 
 def check(name, ok, detail=""):
     global _passed, _failed
+    note_caller(_ran)
     if ok:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -301,6 +306,8 @@ def main():
     test_looking_for_is_bounded()
 
     print("\n" + "=" * 70)
+    report_unrun(globals(), _ran)
+
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
     return 1 if _failed else 0
