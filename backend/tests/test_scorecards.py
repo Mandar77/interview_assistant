@@ -52,11 +52,16 @@ from models.platform_schemas import PublicUser, RecruiterVerdict, ReviewRequest 
 from services.comms_service import routes as comms  # noqa: E402
 from services.comms_service import scorecards as sc  # noqa: E402
 
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = _failed = 0
+#: Which test functions actually recorded a check. See suite_guard.
+_ran: set = set()
 
 
 def check(name, ok, detail=""):
     global _passed, _failed
+    note_caller(_ran)
     if ok:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -482,6 +487,8 @@ if __name__ == "__main__":
     print("\n" + "=" * 62)
     # "RESULTS:" is load-bearing: run_all_tests.py treats a suite that
     # exits 0 without one as having proved nothing.
+    report_unrun(globals(), _ran)
+
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 62)
     sys.exit(1 if _failed else 0)

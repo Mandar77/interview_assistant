@@ -46,7 +46,11 @@ from services.evaluation_service.rubric_scorer import (  # noqa: E402
     RubricScorer,
 )
 
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = _failed = 0
+#: Which test functions actually recorded a check. See suite_guard.
+_ran: set = set()
 
 CODE = """def two_sum(nums, target):
     seen = {}
@@ -62,6 +66,7 @@ QUESTION = "You used a dict for `seen`. What breaks if it becomes a list?"
 
 def check(name, ok, detail=""):
     global _passed, _failed
+    note_caller(_ran)
     if ok:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -356,6 +361,8 @@ def main():
     test_other_interview_types_are_unchanged()
 
     print("\n" + "=" * 70)
+    report_unrun(globals(), _ran)
+
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
     return 1 if _failed else 0

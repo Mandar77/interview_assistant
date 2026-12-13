@@ -32,11 +32,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from utils.untrusted_text import wrap_untrusted  # noqa: E402
 
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = _failed = 0
+#: Which test functions actually recorded a check. See suite_guard.
+_ran: set = set()
 
 
 def check(name, ok, detail=""):
     global _passed, _failed
+    note_caller(_ran)
     if ok:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -182,6 +187,8 @@ def main() -> int:
         check(f"{name}: the text survives, neutralised", "forged" in out, repr(out[:90]))
 
     print("\n" + "=" * 70)
+    report_unrun(globals(), _ran)
+
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
     return 1 if _failed else 0

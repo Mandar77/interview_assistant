@@ -48,12 +48,17 @@ client = TestClient(app_mod.app)
 # --------------------------------------------------------------------------
 # tiny assertion helpers
 # --------------------------------------------------------------------------
+from suite_guard import note_caller, report_unrun  # noqa: E402
+
 _passed = 0
 _failed = 0
+#: Which test functions actually recorded a check. See suite_guard.
+_ran: set = set()
 
 
 def check(name, condition, detail=""):
     global _passed, _failed
+    note_caller(_ran)
     if condition:
         _passed += 1
         print(f"  [PASS] {name}")
@@ -520,6 +525,7 @@ def main():
     test_e2e_authz_guards()
 
     print("\n" + "=" * 70)
+    report_unrun(globals(), _ran)
     print(f"RESULTS: {_passed} passed, {_failed} failed")
     print("=" * 70)
     return _failed == 0
