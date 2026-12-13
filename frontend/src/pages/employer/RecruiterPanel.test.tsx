@@ -1060,3 +1060,147 @@ describe("sorting the queue", () => {
     expect(header).toHaveAttribute("aria-sort", "descending");
   });
 });
+
+describe("where a score sits among the others", () => {
+  const names = () =>
+    screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent);
+
+  function standing(overrides: Record<string, unknown> = {}) {
+    return {
+      compared: true,
+      cohort_size: 9,
+      percentile: 68.4,
+      rank: 3,
+      median: 61,
+      thin: false,
+      ...overrides,
+    };
+  }
+
+  it("shows the rank with its denominator, not a bare percentile", async () => {
+    candidates.mockResolvedValue([row({ benchmark: standing() })]);
+    renderPage();
+    await screen.findByText("dana");
+    // "68th percentile" invites a reader to imagine a cohort of hundreds.
+    // "3 of 9" is what the panel actually knows.
+    expect(cellUnder("Standing")).toHaveTextContent("3 of 9");
+    expect(cellUnder("Standing")).toHaveTextContent("68th pct");
+  });
+
+  it("says a thin cohort is thin instead of quoting a percentile from it", async () => {
+    candidates.mockResolvedValue([
+      row({ benchmark: standing({ cohort_size: 3, percentile: 83.3, rank: 1, thin: true }) }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Standing")).toHaveTextContent("1 of 3");
+    expect(cellUnder("Standing")).toHaveTextContent(/too few to rank/i);
+    expect(cellUnder("Standing")).not.toHaveTextContent(/pct/);
+  });
+
+  it("shows a dash when there was nobody to compare against", async () => {
+    candidates.mockResolvedValue([
+      row({ benchmark: { compared: false, cohort_size: 0, percentile: null, rank: null, median: null, thin: false } }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Standing")).toHaveTextContent("—");
+    expect(screen.queryByTestId("standing-cell")).not.toBeInTheDocument();
+  });
+
+  it("shows a dash on a response that predates the column", async () => {
+    candidates.mockResolvedValue([row({ benchmark: undefined })]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Standing")).toHaveTextContent("—");
+  });
+
+  it("sorts by percentile, and keeps the uncompared off the scale", async () => {
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([
+      row({ attempt_id: "a", candidate_username: "middling", benchmark: standing({ percentile: 50 }) }),
+      row({ attempt_id: "b", candidate_username: "top", benchmark: standing({ percentile: 94 }) }),
+      row({ attempt_id: "c", candidate_username: "uncompared", benchmark: { compared: false, cohort_size: 0, percentile: null, rank: null, median: null, thin: false } }),
+      row({ attempt_id: "d", candidate_username: "bottom", benchmark: standing({ percentile: 11 }) }),
+    ]);
+    renderPage();
+    await screen.findByText("top");
+
+    await user.click(screen.getByRole("button", { name: /standing/i }));
+    expect(names()).toEqual(["top", "middling", "bottom", "uncompared"]);
+
+    await user.click(screen.getByRole("button", { name: /standing/i }));
+    // Reversed -- and the uncompared row is still last. It has no cohort
+    // behind it, so sorting it to the bottom would read as a bad result.
+    expect(names()).toEqual(["bottom", "middling", "top", "uncompared"]);
+  });
+
+  it("puts the distribution behind the number in the drawer", async () => {
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([row({ benchmark: standing() })]);
+    candidateDetail.mockResolvedValue(
+      detail({
+        benchmark: {
+          ...standing(),
+          distribution: [
+            { from: 0, to: 50, count: 2 },
+            { from: 50, to: 100, count: 7 },
+          ],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    const panel = within(screen.getByTestId("drawer-standing"));
+    expect(panel.getByText(/ahead of about 68%/i)).toBeInTheDocument();
+    expect(panel.getByText(/middle score is 61/i)).toBeInTheDocument();
+    expect(panel.getByRole("img", { name: /distribution across 9 submissions/i })).toBeInTheDocument();
+  });
+
+  it("marks the bucket this candidate is in, including a perfect score", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        attempt: { id: "at1", candidate_username: "dana", overall_score: 100, scoring: { per_question: [] } },
+        benchmark: {
+          ...standing(),
+          distribution: [
+            { from: 0, to: 50, count: 2 },
+            { from: 50, to: 100, count: 7 },
+          ],
+        },
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    const bars = screen.getAllByTestId("score-bucket");
+    // A perfect score belongs to the top bucket, not to a nonexistent one
+    // past the end -- the same edge the backend's bucketing has to handle.
+    expect(bars.map((b) => b.getAttribute("data-current"))).toEqual(["false", "true"]);
+  });
+
+  it("says a thin drawer cohort is thin rather than quoting a percentile", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({ benchmark: standing({ cohort_size: 3, rank: 1, thin: true, distribution: [] }) }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    const panel = within(screen.getByTestId("drawer-standing"));
+    expect(panel.getByText(/only 3 scored submissions/i)).toBeInTheDocument();
+    expect(panel.queryByText(/ahead of about/i)).not.toBeInTheDocument();
+  });
+
+  it("leaves the drawer section out when nobody was compared", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({ benchmark: { compared: false, cohort_size: 0, percentile: null, rank: null, median: null, thin: false, distribution: [] } }),
+    );
+    renderPage();
+    await openDrawer(user);
+    expect(screen.queryByTestId("drawer-standing")).not.toBeInTheDocument();
+  });
+});

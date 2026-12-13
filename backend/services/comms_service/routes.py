@@ -25,6 +25,7 @@ from services.assist_service.summary import summarise_attempt
 from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service import similarity as sim
 from services.proctoring_service.suspicion import score_integrity
+from services.comms_service import benchmark as bench
 from services.comms_service.mailer import (
     invite_email,
     result_email,
@@ -161,9 +162,18 @@ async def list_candidates(
     # within. The UI says "pick an assessment" rather than showing a column
     # of dashes that look like clean results.
     cohort = None
+    # Where each score sits among the others. Same scoping rule as the
+    # similarity pass above and for the same reason: a percentile across two
+    # different assessments ranks an answer to one problem against an answer
+    # to another, which is arithmetic rather than information.
+    #
+    # Built before the loop because `assessment_id` is rebound inside it, and
+    # because one pass over the list answers every row's question.
+    standings = None
     if assessment_id:
         assessment_cache[assessment_id] = await repo.get(ASSESSMENTS, assessment_id)
         cohort = _cohort_similarity(attempts, assessment_cache[assessment_id])
+        standings = bench.Cohort(attempts)
 
     panel = []
     for att in attempts:
@@ -217,6 +227,13 @@ async def list_candidates(
                     "overall_agent_share": ai_summary["overall_agent_share"],
                     "notable": ai_summary["notable"],
                 },
+                # Where this score sits among everyone who took the same
+                # assessment. `compared: false` means there was nobody to
+                # compare against -- which a reviewer reads very differently
+                # from "compared, and they are middling".
+                "benchmark": (
+                    standings.standing(att) if standings else bench.NOT_COMPARED
+                ).to_dict(),
                 # None means no comparison was run (an unfiltered panel,
                 # or a cohort of one). Absent is not the same as clean.
                 "similarity": best_match.to_dict() if best_match else None,
@@ -261,6 +278,11 @@ async def candidate_detail(
     # It has to load the cohort to do so -- there is no such thing as the
     # similarity of one submission on its own.
     cohort = None
+    # Shared by the similarity pass and the standing below. Initialised out
+    # here so a failed load leaves an empty cohort rather than a NameError in
+    # the response builder -- the drawer must still open when the comparison
+    # cannot be made.
+    siblings: list = []
     try:
         # org_id as well as assessment_id. An assessment belongs to one
         # org so this should be redundant -- but a match names the other
@@ -300,6 +322,15 @@ async def candidate_detail(
             ],
             "cohort_size": cohort.compared if cohort else 0,
             "truncated": bool(cohort and cohort.truncated),
+        },
+        # The same standing the table shows, plus the shape behind it. A
+        # percentile with no distribution under it is a number a reviewer has
+        # to take on faith, and the question they are actually asking -- how
+        # hard was this assessment -- is answered by the histogram and not by
+        # the percentile.
+        "benchmark": {
+            **bench.Cohort(siblings).standing(att).to_dict(),
+            "distribution": bench.distribution(siblings),
         },
         # Assistant use and code attribution. A different question from
         # integrity: not "was anything suspicious" but "how much of this did

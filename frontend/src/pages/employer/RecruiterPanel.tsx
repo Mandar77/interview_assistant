@@ -14,6 +14,7 @@ import {
   Bot,
   CheckCircle2,
   Copy,
+  BarChart3,
   MessageSquare,
   ShieldAlert,
   ShieldQuestion,
@@ -27,6 +28,7 @@ import {
   type DefenceSummary,
   type SubmissionMatch,
   type CandidatePanelRow,
+  type CohortStanding,
   type IntegrityAssessment,
 } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
@@ -214,6 +216,54 @@ function DefenceCell({ defence }: { defence?: DefenceSummary }) {
 }
 
 /**
+ * Where this score sits among everyone else's.
+ *
+ * A raw score is a measurement without a unit: "72" is the best submission an
+ * employer has had or the worst, depending entirely on an assessment's own
+ * scale, and the Score column renders both identically.
+ *
+ * The denominator is always on screen. "68th percentile" invites a reader to
+ * imagine a cohort of hundreds; "68th of 9" does not, and the second is what
+ * the panel actually knows. Below MEANINGFUL_COHORT the backend marks the
+ * standing thin and the cell says the number is worth little -- which is a
+ * more useful thing to show than either a confident percentile or a dash.
+ */
+type ScoreBucket = NonNullable<CohortStanding["distribution"]>[number];
+
+function StandingCell({ standing }: { standing?: CohortStanding }) {
+  if (!standing?.compared) {
+    return (
+      <span
+        className="text-[var(--text-muted)]"
+        title="Nobody to compare against. Pick one assessment above to rank its candidates."
+      >
+        —
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5" data-testid="standing-cell">
+      <span className="tabular font-medium text-[var(--text)]">
+        {standing.rank}
+        <span className="text-[var(--text-muted)]"> of {standing.cohort_size}</span>
+      </span>
+      {standing.thin ? (
+        <span
+          className="text-xs text-[var(--text-muted)]"
+          title={`Only ${standing.cohort_size} scored submissions so far — a percentile over this few people says very little.`}
+        >
+          too few to rank
+        </span>
+      ) : (
+        <span className="text-xs text-[var(--text-muted)]">
+          {Math.round(standing.percentile ?? 0)}th pct
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * The integrity column.
  *
  * It used to print the sum of every proctoring event -- "6 flags" -- which
@@ -290,6 +340,7 @@ type SortKey =
   | "ai"
   | "matches"
   | "defence"
+  | "standing"
   | "submitted";
 
 const INTEGRITY_RANK: Record<string, number> = { none: 0, low: 1, medium: 2, high: 3 };
@@ -321,6 +372,10 @@ function sortValue(row: CandidatePanelRow, key: SortKey): number | string | null
       if (!d?.required || d.status !== "completed") return null;
       return d.defence_score;
     }
+    case "standing":
+      // Not compared is not "worst". It is the column with no cohort behind
+      // it, and a row that sorts to the bottom would read as a bad result.
+      return row.benchmark?.compared ? row.benchmark.percentile : null;
     case "submitted":
       return row.submitted_at ? Date.parse(row.submitted_at) : null;
   }
@@ -531,6 +586,7 @@ export default function RecruiterPanel() {
                     ["AI use", "ai"],
                     ["Matches", "matches"],
                     ["Defence", "defence"],
+                    ["Standing", "standing"],
                     ["Submitted", "submitted"],
                   ] as [string, SortKey][]
                 ).map(([label, column]) => (
@@ -570,6 +626,9 @@ export default function RecruiterPanel() {
                     </td>
                     <td className="px-5 py-3.5">
                       <DefenceCell defence={r.defence} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <StandingCell standing={r.benchmark} />
                     </td>
                     <td className="px-5 py-3.5 text-[var(--text-secondary)]">
                       {r.submitted_at ? new Date(r.submitted_at).toLocaleDateString() : "—"}
@@ -618,6 +677,94 @@ export default function RecruiterPanel() {
                 {formatScore(detail.attempt.overall_score)}<span className="text-lg text-[var(--text-muted)]">/100</span>
               </p>
             </div>
+
+            {/* The standing, immediately under the score it qualifies.
+                A percentile on its own is a number a reviewer has to take on
+                faith, so the distribution comes with it: the question they
+                are actually asking -- "is 72 good here?" -- is answered by
+                the shape, and only then by the percentile. */}
+            {detail.benchmark?.compared && (
+              <div
+                className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3"
+                data-testid="drawer-standing"
+              >
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                    <BarChart3 size={12} aria-hidden /> Standing
+                  </p>
+                  <p className="tabular text-sm font-medium text-[var(--text)]">
+                    {detail.benchmark.rank}
+                    <span className="text-[var(--text-muted)]"> of {detail.benchmark.cohort_size}</span>
+                  </p>
+                </div>
+
+                <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                  {detail.benchmark.thin ? (
+                    <>
+                      Only {detail.benchmark.cohort_size} scored submissions so far. A
+                      percentile over this few people says very little — the rank above is
+                      the honest version of it.
+                    </>
+                  ) : (
+                    <>
+                      Ahead of about {Math.round(detail.benchmark.percentile ?? 0)}% of the{" "}
+                      {detail.benchmark.cohort_size} people scored on this assessment.
+                      {detail.benchmark.median !== null && (
+                        <> The middle score is {Math.round(detail.benchmark.median)}.</>
+                      )}
+                    </>
+                  )}
+                </p>
+
+                {(detail.benchmark.distribution ?? []).length > 0 && (
+                  <>
+                    <div
+                      className="mt-3 flex h-14 items-end gap-0.5"
+                      role="img"
+                      aria-label={`Score distribution across ${detail.benchmark.cohort_size} submissions`}
+                    >
+                      {detail.benchmark.distribution!.map((b: ScoreBucket) => {
+                        const tallest = Math.max(
+                          ...detail.benchmark!.distribution!.map((x: ScoreBucket) => x.count),
+                          1,
+                        );
+                        const score = detail.attempt.overall_score;
+                        // The bucket this candidate is in. The top of the
+                        // range belongs to the last bucket, matching how the
+                        // backend assigns a perfect score.
+                        const mine =
+                          typeof score === "number" &&
+                          score >= b.from &&
+                          (score < b.to || b.to >= 100);
+                        return (
+                          <div
+                            key={b.from}
+                            data-testid="score-bucket"
+                            // The bar that answers "where am I". Marked so a
+                            // test can assert it rather than inferring the
+                            // highlight from an inline colour.
+                            data-current={mine ? "true" : "false"}
+                            title={`${b.from}–${b.to}: ${b.count}`}
+                            className="flex-1 rounded-t-[2px]"
+                            style={{
+                              // A zero-count bucket keeps a hairline, so the
+                              // gaps in a distribution read as empty rather
+                              // than as the chart having stopped.
+                              height: `${Math.max(3, (b.count / tallest) * 100)}%`,
+                              background: mine ? "var(--accent)" : "var(--surface-3)",
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div className="mt-1 flex justify-between text-2xs text-[var(--text-muted)]">
+                      <span>0</span>
+                      <span>100</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             <h3 className="mb-2 text-sm font-semibold text-[var(--text-secondary)]">Per-question</h3>
             <ul className="mb-5 space-y-1">

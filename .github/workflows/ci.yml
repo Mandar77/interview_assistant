@@ -223,6 +223,15 @@ jobs:
         working-directory: backend
         run: python tests/test_attempt_defence.py
 
+      # A raw score is a measurement without a unit, so the panel now ranks
+      # each one against its cohort. Most of what these assert is the refusal
+      # to report: an unscored attempt is not a zero, a cohort of one is not
+      # a cohort, and nobody gets the 100th percentile in a cohort they are
+      # a member of.
+      - name: Cohort standing tests
+        working-directory: backend
+        run: python tests/test_cohort_benchmark.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest
