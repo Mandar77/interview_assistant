@@ -276,6 +276,16 @@ jobs:
         working-directory: backend
         run: python tests/test_audit_log.py
 
+      # UpdateAssessmentRequest is a hand-maintained list of what a PATCH
+      # accepts, and Pydantic IGNORES an unknown key rather than refusing
+      # it -- so a field missing from it returns 200, carries the old value
+      # back, and the builder control springs back. Three had drifted. This
+      # compares the two models rather than listing fields, because
+      # remembering to add a case is the thing that did not happen.
+      - name: Assessment PATCH drift tests
+        working-directory: backend
+        run: python tests/test_assessment_patch.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

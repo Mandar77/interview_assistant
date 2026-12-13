@@ -62,6 +62,19 @@ class CreateAssessmentRequest(BaseModel):
 
 
 class UpdateAssessmentRequest(BaseModel):
+    """What an author may change about an assessment.
+
+    Every author-settable field on `Assessment` has to appear here. Pydantic
+    ignores an unknown key rather than refusing it, so a field missing from
+    this model is not an error anybody sees -- the PATCH returns 200, the
+    response carries the old value, and the control in the builder springs
+    back. `blind_review` shipped that way and the toggle did nothing.
+
+    `tests/test_assessment_patch.py` compares this model against
+    `Assessment` and fails when the two drift, because noticing by hand is
+    what did not happen twice.
+    """
+
     title: Optional[str] = None
     description: Optional[str] = None
     status: Optional[AssessmentStatus] = None
@@ -69,6 +82,13 @@ class UpdateAssessmentRequest(BaseModel):
     permissions: Optional[dict] = None
     setup_guides: Optional[list] = None
     job_description: Optional[str] = None
+    #: How long a candidate gets. Absent here since the field was added, so
+    #: an author could never change it from the builder.
+    duration_min: Optional[int] = None
+    #: What a reviewer's scorecard asks about.
+    scorecard_criteria: Optional[List[str]] = None
+    #: Hide the candidate's name until a reviewer files their own review.
+    blind_review: Optional[bool] = None
 
 
 class GenerateFromJDRequest(BaseModel):
