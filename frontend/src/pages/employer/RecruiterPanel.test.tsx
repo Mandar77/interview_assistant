@@ -1496,3 +1496,47 @@ describe("blind review", () => {
     ).toBeGreaterThan(0);
   });
 });
+
+describe("a permission that records nothing", () => {
+  it("says so, rather than leaving it out of the not-covered list", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        integrity: integrity({
+          assessed: true,
+          not_monitored: ["require_mic"],
+          unrecorded: ["require_screen_share"],
+        }),
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    const note = screen.getByTestId("integrity-unrecorded");
+    expect(note).toHaveTextContent(/screen sharing/i);
+    expect(note).toHaveTextContent(/nothing is recorded from it/i);
+    // The reading it exists to prevent: "not covered: mic" implying screen
+    // sharing WAS covered.
+    expect(note).toHaveTextContent(/treat it as not covered/i);
+  });
+
+  it("says nothing when every permission asked for does record", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({ integrity: integrity({ assessed: true, unrecorded: [] }) }),
+    );
+    renderPage();
+    await openDrawer(user);
+    expect(screen.queryByTestId("integrity-unrecorded")).not.toBeInTheDocument();
+  });
+
+  it("says nothing on a response that predates the field", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({ integrity: integrity({ assessed: true }) }),
+    );
+    renderPage();
+    await openDrawer(user);
+    expect(screen.queryByTestId("integrity-unrecorded")).not.toBeInTheDocument();
+  });
+});

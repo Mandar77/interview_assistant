@@ -61,7 +61,7 @@ produce. Those attempts now report level=None with assessed=False.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -119,6 +119,11 @@ RULES: Dict[str, SignalRule] = {
         weight=10, saturation=8,
         singular="the window lost focus", plural="the window lost focus {n} times",
         caveat="The noisiest signal here: OS dialogs and notifications both fire it.",
+        # useProctoring installs the visibilitychange and blur listeners only
+        # when block_tab_switch is on, so an assessment without it can never
+        # produce this event. Declaring that puts it in `not_monitored`
+        # instead of leaving a reviewer to infer focus WAS watched.
+        requires="block_tab_switch",
     ),
     "copy_blocked": SignalRule(
         weight=6, saturation=6,
@@ -167,6 +172,20 @@ FLAG_AT = "medium"
 _LEVEL_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
 
 
+#: Permissions the builder offers that NO signal depends on.
+#:
+#: `require_screen_share` is the whole list. Nothing anywhere captures a
+#: candidate's screen during an employer assessment: `ScreenCaptureManager`
+#: exists, but it is mounted only in the practice interview and feeds diagram
+#: analysis on system-design questions -- it was never proctoring, on any
+#: path. Switching this on used to make an attempt count as MONITORED, so a
+#: screen-share-only assessment reported `assessed: True`, scored zero and
+#: rendered as "Clean" while nothing watched it. That is the precise outcome
+#: this module exists to prevent, stated in its own header: no proctoring
+#: means NOT ASSESSED, not clean.
+PERMISSIONS_WITHOUT_SIGNALS: Tuple[str, ...] = ("require_screen_share",)
+
+
 @dataclass
 class Contribution:
     type: str
@@ -190,6 +209,9 @@ class SuspicionResult:
     #: for the permission behind them. Shown so a reviewer knows what the
     #: score does NOT cover.
     not_monitored: List[str] = field(default_factory=list)
+    #: Permissions the author DID switch on that capture nothing. Distinct
+    #: from the list above, which is about what was never asked for.
+    unrecorded: List[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -208,6 +230,7 @@ class SuspicionResult:
                 for c in self.contributions
             ],
             "not_monitored": self.not_monitored,
+            "unrecorded": self.unrecorded,
         }
 
 
@@ -231,17 +254,32 @@ def _monitoring_enabled(permissions: Optional[dict]) -> bool:
     """
     if not permissions:
         return False
+    # Every permission here gates a signal in RULES. `require_screen_share`
+    # is deliberately absent: see PERMISSIONS_WITHOUT_SIGNALS. A permission
+    # that observes nothing cannot make an attempt observed.
     return any(
         bool(permissions.get(key))
         for key in (
             "require_mic",
             "require_camera",
-            "require_screen_share",
             "force_fullscreen",
             "block_tab_switch",
             "block_copy_paste",
         )
     )
+
+
+def _unrecorded(permissions: Optional[dict]) -> List[str]:
+    """Permissions switched ON that capture nothing.
+
+    Reported separately from `not_monitored`, which means "never asked for".
+    An author who turned screen sharing on asked for something and got
+    nothing, and a reviewer reading a list of what is NOT covered will
+    otherwise infer that whatever is missing from it IS.
+    """
+    if not permissions:
+        return []
+    return [key for key in PERMISSIONS_WITHOUT_SIGNALS if permissions.get(key)]
 
 
 def _scoreable_match(similarity: Optional[dict]) -> Optional[dict]:
@@ -308,6 +346,7 @@ def score_integrity(
         return SuspicionResult(
             assessed=False, score=0.0, level="none", flagged=False,
             not_monitored=sorted({r.requires for r in RULES.values() if r.requires}),
+            unrecorded=_unrecorded(permissions),
         )
 
     contributions: List[Contribution] = []
@@ -389,4 +428,5 @@ def score_integrity(
                 if r.requires and not (permissions or {}).get(r.requires) and key not in counts
             }
         ),
+        unrecorded=_unrecorded(permissions),
     )

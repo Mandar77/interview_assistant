@@ -348,6 +348,72 @@ def test_a_match_adds_to_the_event_signals():
           str([c.type for c in with_match.contributions]))
 
 
+def test_a_permission_that_watches_nothing_does_not_count_as_watching():
+    """The defect this section exists for.
+
+    `require_screen_share` captures nothing during an employer assessment.
+    ScreenCaptureManager is mounted only in the practice interview, where it
+    feeds diagram analysis on system-design questions -- it was never
+    proctoring, on any path. It nevertheless counted toward "was this
+    attempt monitored", so an assessment with only screen sharing switched
+    on reported assessed=True, scored zero, and rendered in the panel as
+    "Clean" while nothing watched it. That is the exact outcome this module's
+    own header promises not to produce.
+    """
+    only_share = score_integrity({}, {"require_screen_share": True})
+    check("a screen-share-only assessment is NOT assessed",
+          only_share.assessed is False, str(only_share.assessed))
+    check("and reads the same as no proctoring at all",
+          only_share.assessed is score_integrity({}, {}).assessed)
+
+    # A permission that observes something still counts, obviously.
+    watched = score_integrity({}, {"require_camera": True})
+    check("a permission that does watch still counts", watched.assessed is True)
+
+
+def test_a_permission_that_watches_nothing_says_so():
+    """`not_monitored` means 'never asked for'. This is the other case.
+
+    An author who switched screen sharing on asked for something and got
+    nothing. Leaving that out of the response means a reviewer reading a
+    list of what is NOT covered infers that whatever is missing from it IS.
+    """
+    result = score_integrity({}, {"require_screen_share": True, "require_camera": True})
+    check("the requested-but-uncaptured permission is named",
+          result.unrecorded == ["require_screen_share"], str(result.unrecorded))
+    check("and is NOT in not_monitored, which means something else",
+          "require_screen_share" not in result.not_monitored, str(result.not_monitored))
+
+    check("an assessment that never asked for it reports nothing",
+          score_integrity({}, {"require_camera": True}).unrecorded == [])
+    check("and neither does one with no permissions at all",
+          score_integrity({}, {}).unrecorded == [])
+    # The VALUE, not just the key. Asserting presence on a case where the
+    # list is empty anyway cannot tell a working field from a hardcoded [].
+    check("it survives the wire with its contents",
+          score_integrity({}, {"require_screen_share": True}).to_dict()["unrecorded"]
+          == ["require_screen_share"],
+          str(score_integrity({}, {"require_screen_share": True}).to_dict()))
+
+
+def test_focus_loss_is_declared_as_uncovered_when_it_cannot_fire():
+    """Second instance of the same bug class, found while fixing the first.
+
+    useProctoring installs the visibilitychange and blur listeners only when
+    block_tab_switch is on, so an assessment without it can never produce a
+    tab_switch event. The rule carried no `requires`, so it never appeared in
+    not_monitored and a reviewer was left to infer focus had been watched.
+    """
+    without = score_integrity({}, {"require_camera": True})
+    check("focus loss is listed as not covered when the permission is off",
+          "block_tab_switch" in without.not_monitored, str(without.not_monitored))
+
+    with_it = score_integrity({}, {"block_tab_switch": True})
+    check("and is not listed when it is on",
+          "block_tab_switch" not in with_it.not_monitored, str(with_it.not_monitored))
+    check("turning it on is enough to count as monitored", with_it.assessed is True)
+
+
 def test_a_malformed_match_is_ignored_not_crashed():
     print("\nA match object from somewhere unexpected")
     for bad in (None, {}, {"similarity": None}, {"similarity": "lots"}, {"other_attempt_id": "x"}):
@@ -381,6 +447,10 @@ def main():
     test_a_match_counts_even_with_no_proctoring()
     test_a_match_adds_to_the_event_signals()
     test_a_malformed_match_is_ignored_not_crashed()
+
+    test_a_permission_that_watches_nothing_does_not_count_as_watching()
+    test_a_permission_that_watches_nothing_says_so()
+    test_focus_loss_is_declared_as_uncovered_when_it_cannot_fire()
 
     print("\n" + "=" * 70)
     report_unrun(globals(), _ran)

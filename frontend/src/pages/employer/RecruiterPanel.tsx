@@ -1123,6 +1123,23 @@ export default function RecruiterPanel() {
                   </p>
                 )}
 
+                {/* Asked for and captured anyway nothing. Without this line a
+                    reviewer reads the "Not covered" list above and infers
+                    that whatever is missing from it WAS covered -- which is
+                    how a screen-share-only assessment used to read as a
+                    clean, monitored result. */}
+                {(detail.integrity.unrecorded?.length ?? 0) > 0 && (
+                  <p
+                    className="mt-2 text-xs leading-relaxed text-[var(--warning)]"
+                    data-testid="integrity-unrecorded"
+                  >
+                    This assessment asks for{" "}
+                    {detail.integrity.unrecorded!.map(permissionLabel).join(", ")}, but nothing
+                    is recorded from it and no signal reaches this panel. Treat it as not
+                    covered.
+                  </p>
+                )}
+
                 <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
                   A flag is a reason to look, not a finding. Every signal here has an innocent
                   explanation, and none of this affects the score.

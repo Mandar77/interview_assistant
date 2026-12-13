@@ -201,6 +201,9 @@ export interface IntegrityAssessment {
   level: "none" | "low" | "medium" | "high";
   /** At medium or above: worth a human look, never a verdict. */
   flagged: boolean;
+  /** Permissions the author switched ON that capture nothing at all.
+   *  Distinct from `not_monitored`, which is what was never asked for. */
+  unrecorded?: string[];
   contributions: {
     type: string;
     count: number;
