@@ -39,9 +39,14 @@ import logging  # noqa: E402
 
 logging.disable(logging.WARNING)
 
+import asyncio  # noqa: E402
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
+
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as app_module  # noqa: E402
+from db.sql_repository import SqlRepository  # noqa: E402
 from suite_guard import note_caller, report_unrun  # noqa: E402
 
 _passed = _failed = 0
@@ -87,6 +92,121 @@ def readyz(repo):
             return r.status_code, r.json()
     finally:
         app_module.get_repository = original
+
+
+# ---------------------------------------------------------------------------
+# The REAL repository, against a project that is genuinely broken
+# ---------------------------------------------------------------------------
+# Everything above drives a stub that returns a boolean, which proves the
+# endpoint is wired to a probe and nothing about whether the probe itself
+# reports failure. These point a real SqlRepository at a real socket that
+# behaves the way a misconfigured Supabase does.
+
+
+class _Broken(BaseHTTPRequestHandler):
+    """A PostgREST that refuses, in whichever way the class is set to."""
+
+    status = 404
+    payload = b'{"message":"relation \"public.documents\" does not exist"}'
+
+    def do_GET(self):  # noqa: N802
+        self.send_response(self.status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(self.payload)))
+        self.end_headers()
+        self.wfile.write(self.payload)
+
+    def log_message(self, *a):  # noqa: ANN002
+        pass
+
+
+def serving(status: int, payload: bytes):
+    """A local HTTP server answering every GET that way. Returns its base URL."""
+    handler = type("H", (_Broken,), {"status": status, "payload": payload})
+    server = HTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}", server
+
+
+def test_the_real_repository_reports_a_missing_table():
+    """schema.sql never run, or run in a different project.
+
+    PostgREST answers -- the host is real and the key is accepted -- and says
+    the relation does not exist. Construction succeeds regardless, because it
+    makes no network call, which is the whole reason this probe had to exist.
+    """
+    base, server = serving(404, b'{"message":"relation \"public.documents\" does not exist"}')
+    try:
+        repo = SqlRepository(base, "any-key")
+        check("constructing it still succeeds, which is the trap",
+              repo is not None)
+        check("but the probe reports failure",
+              asyncio.run(repo.healthcheck()) is False)
+    finally:
+        server.shutdown()
+
+
+def test_the_real_repository_reports_a_rejected_key():
+    """The anon key instead of service_role.
+
+    schema.sql enables RLS with no policy, so anon is refused rather than
+    shown an empty table -- and PostgREST says so with a 401.
+    """
+    base, server = serving(401, b'{"message":"JWT verification failed"}')
+    try:
+        check("a rejected key is a failed probe",
+              asyncio.run(SqlRepository(base, "anon-key").healthcheck()) is False)
+    finally:
+        server.shutdown()
+
+
+def test_the_real_repository_reports_an_unreachable_host():
+    """A wrong URL, a deleted project, or no network."""
+    # Port 1 on loopback: nothing listens, and the connection is refused
+    # immediately rather than hanging.
+    repo = SqlRepository("http://127.0.0.1:1", "any-key")
+    check("an unreachable project is a failed probe",
+          asyncio.run(repo.healthcheck()) is False)
+
+
+def test_the_real_repository_reports_a_working_project():
+    """The control. Without it the three above would pass on a probe that
+    always says False, which is not a probe."""
+    base, server = serving(200, b"[]")
+    try:
+        check("a project that answers is a passing probe",
+              asyncio.run(SqlRepository(base, "service-key").healthcheck()) is True)
+    finally:
+        server.shutdown()
+
+
+def test_readyz_503s_against_a_genuinely_broken_project():
+    """End to end: the real repository, the real endpoint, a real socket.
+
+    This is the scenario production was in before PR #62 -- /readyz answered
+    200 "ok (SqlRepository)" for a database it had never contacted.
+    """
+    base, server = serving(404, b'{"message":"relation \"public.documents\" does not exist"}')
+    try:
+        status, body = readyz(SqlRepository(base, "any-key"))
+        check("the instance is taken out of rotation", status == 503, str(status))
+        check("and says it is not ready", body["status"] == "not_ready", str(body))
+        detail = body["checks"]["repository"]
+        check("naming the real class", "SqlRepository" in detail, detail)
+        check("and what to check", "schema.sql" in detail and "service_role" in detail, detail)
+    finally:
+        server.shutdown()
+
+
+def test_readyz_200s_against_a_working_project():
+    base, server = serving(200, b"[]")
+    try:
+        status, body = readyz(SqlRepository(base, "service-key"))
+        check("a working project is ready", status == 200, str(status))
+        check("and is named", "SqlRepository" in body["checks"]["repository"],
+              body["checks"]["repository"])
+    finally:
+        server.shutdown()
 
 
 def test_a_database_that_does_not_answer_is_not_ready():
@@ -172,6 +292,13 @@ if __name__ == "__main__":
     test_the_probe_is_cached()
     test_a_repository_with_no_probe_is_taken_at_its_word()
     test_the_llm_is_still_not_probed()
+
+    test_the_real_repository_reports_a_missing_table()
+    test_the_real_repository_reports_a_rejected_key()
+    test_the_real_repository_reports_an_unreachable_host()
+    test_the_real_repository_reports_a_working_project()
+    test_readyz_503s_against_a_genuinely_broken_project()
+    test_readyz_200s_against_a_working_project()
 
     report_unrun(globals(), _ran)
 
