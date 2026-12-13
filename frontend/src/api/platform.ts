@@ -563,10 +563,23 @@ export const authApi = {
     full_name?: string;
     role: UserRole;
     organization_name?: string;
-    /** Joining an existing org. Decides BOTH the org and the role; `role`
-     *  and `organization_name` above are ignored when it is present. */
-    invite_token?: string;
   }) => api.post<TokenResponse>("/auth/signup", body).then((r) => r.data),
+
+  /**
+   * Create an account inside the organisation that invited you.
+   *
+   * A different endpoint from signup, not a flag on it. There is no `role`
+   * and no `organization_name` because the invite decides both — and it
+   * carries a far looser rate limit, because it needs a token an admin
+   * created rather than being driveable by anybody.
+   */
+  join: (body: {
+    email: string;
+    username: string;
+    password: string;
+    full_name?: string;
+    invite_token: string;
+  }) => api.post<TokenResponse>("/auth/join", body).then((r) => r.data),
 
   /** What the holder of an invite link may be told, before they have an account. */
   previewInvite: (token: string) =>

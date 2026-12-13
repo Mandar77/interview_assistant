@@ -44,11 +44,26 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Rule:
-    """A token bucket: `capacity` requests, refilled over `per_seconds`."""
+    """A token bucket: `capacity` requests, refilled over `per_seconds`.
+
+    `name` is half the bucket key, so two rules sharing a name share a bucket.
+    That is a feature when the rules are identical and a bug when they are
+    not: login and signup were both called "auth" with different capacities
+    and refill rates, so one login request converted a five-minute wait into
+    a full signup budget -- five times the intended rate -- and a user
+    mistyping their password spent their signup allowance. Give every rule
+    with its own numbers its own name.
+    """
 
     name: str
     capacity: int
     per_seconds: float
+    #: Shown to whoever is refused. The default talks about model quota, which
+    #: is true of the generation endpoints and nonsense on /auth/login.
+    reason: str = (
+        "This endpoint is rate limited to keep the free-tier model quota "
+        "available for everyone."
+    )
 
     @property
     def refill_per_second(self) -> float:
@@ -57,10 +72,38 @@ class Rule:
 
 # Ordered: the first matching prefix wins, so put the strict ones first.
 RULES: Tuple[Tuple[str, Rule], ...] = (
+    # Joining an organisation from an invite. Deliberately the loosest of the
+    # three credential rules, because it is the only one an attacker cannot
+    # drive: it needs a 256-bit token that an authenticated admin created and
+    # that is bound to one address, single use, and expiring. Onboarding a
+    # team of fifteen from one office IP is ordinary; five per fifteen minutes
+    # made it an afternoon.
+    #
+    # Must precede the /auth/login and /auth/signup prefixes? No -- it shares
+    # none of their text. Listed first only to keep the credential rules
+    # together, strictest last.
+    ("/api/v1/auth/join", Rule(
+        "join", capacity=30, per_seconds=300,
+        reason=(
+            "Too many join attempts from this address. Wait a moment and use "
+            "your invite link again."
+        ),
+    )),
     # Credential endpoints. Tight enough to make online guessing useless,
     # loose enough to survive a user mistyping their password a few times.
-    ("/api/v1/auth/login", Rule("auth", capacity=8, per_seconds=300)),
-    ("/api/v1/auth/signup", Rule("auth", capacity=5, per_seconds=900)),
+    #
+    # Separate names: see the Rule docstring. These two had the same one.
+    ("/api/v1/auth/login", Rule(
+        "login", capacity=8, per_seconds=300,
+        reason="Too many sign-in attempts. Wait a moment and try again.",
+    )),
+    ("/api/v1/auth/signup", Rule(
+        "signup", capacity=5, per_seconds=900,
+        reason=(
+            "Too many accounts created from this address. If a colleague "
+            "invited you, use their invite link instead."
+        ),
+    )),
     # Metered upstreams. A real interview makes a handful of these per minute;
     # anything past that is a loop or a scraper.
     ("/api/v1/questions", Rule("llm", capacity=12, per_seconds=300)),
@@ -76,7 +119,19 @@ RULES: Tuple[Tuple[str, Rule], ...] = (
 
 # Paths that must never be limited: a limiter that 429s the health check
 # teaches the platform to restart a healthy instance.
+#
+# These all sit outside /api/, so `_rule_for` already returns None for them
+# and the list is belt-and-braces. The suffix below is not: every service
+# publishes its own `/api/v1/<service>/health`, those DO match the default
+# rule, and `healthCheckPath` in render.yaml points at one of them
+# (/api/v1/evaluation/health). The comment above described an intention this
+# list did not cover for the one probe that actually runs.
 EXEMPT_PREFIXES: Tuple[str, ...] = ("/health", "/livez", "/readyz", "/docs", "/openapi.json", "/redoc")
+
+#: Every service's own health route, wherever it is mounted. Safe to exempt
+#: wholesale: a health endpoint is by definition cheap and calls nothing
+#: metered, so there is nothing behind one worth rationing.
+EXEMPT_SUFFIXES: Tuple[str, ...] = ("/health", "/livez", "/readyz")
 
 
 @dataclass
@@ -189,6 +244,11 @@ def _rule_for(path: str) -> Optional[Rule]:
     return None
 
 
+def is_exempt(path: str) -> bool:
+    """Whether this path is never rate limited."""
+    return path.startswith(EXEMPT_PREFIXES) or path.endswith(EXEMPT_SUFFIXES)
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, exempt: Iterable[str] = EXEMPT_PREFIXES) -> None:
         super().__init__(app)
@@ -196,7 +256,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        if request.method == "OPTIONS" or path.startswith(self._exempt):
+        if request.method == "OPTIONS" or path.startswith(self._exempt) or path.endswith(
+            EXEMPT_SUFFIXES
+        ):
             return await call_next(request)
 
         rule = _rule_for(path)
@@ -212,10 +274,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return JSONResponse(
             status_code=429,
             content={
-                "detail": (
-                    "Too many requests. This endpoint is rate limited to keep the "
-                    "free-tier model quota available for everyone."
-                ),
+                "detail": f"Too many requests. {rule.reason}",
                 "retry_after_seconds": int(retry_after),
             },
             # RFC 9110: tell the client when to come back instead of making it guess.
