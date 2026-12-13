@@ -295,6 +295,27 @@ export interface DefenceSummary {
   grounding_concern: boolean;
 }
 
+/**
+ * Where one attempt sits among everyone who took the same assessment.
+ *
+ * `compared: false` means there was nobody to compare against -- an
+ * unfiltered panel, or a cohort of one. That is a different answer from
+ * "compared, and they are middling", and the panel renders it differently.
+ */
+export interface CohortStanding {
+  compared: boolean;
+  /** Scored attempts in the comparison, including this one. 0 when uncompared. */
+  cohort_size: number;
+  percentile: number | null;
+  /** 1-based; ties share the better position. */
+  rank: number | null;
+  median: number | null;
+  /** The cohort is too small for the percentile to carry much. */
+  thin: boolean;
+  /** Drawer only: the cohort's scores as equal-width buckets across 0-100. */
+  distribution?: { from: number; to: number; count: number }[];
+}
+
 export interface CandidatePanelRow {
   attempt_id: string;
   assessment_id: string;
@@ -313,6 +334,8 @@ export interface CandidatePanelRow {
   similarity?: SubmissionMatch | null;
   /** Whether a comparison ran at all. Only when filtered to one assessment. */
   compared?: boolean;
+  /** Where this score sits in its cohort. Absent on older responses. */
+  benchmark?: CohortStanding;
   /** True when the window closed before the candidate submitted. */
   expired?: boolean;
   /** Whether they could account for what they submitted. Absent on older

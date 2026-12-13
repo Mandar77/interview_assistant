@@ -65,6 +65,7 @@ class MasterTestRunner:
             TestSuite("Candidate attribution", "test_candidate_attribution.py", 120),
             TestSuite("Submission similarity", "test_similarity.py", 180),
             TestSuite("Defence stage", "test_attempt_defence.py", 180),
+            TestSuite("Cohort standing", "test_cohort_benchmark.py", 180),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI
