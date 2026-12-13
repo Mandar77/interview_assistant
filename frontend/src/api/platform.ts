@@ -336,6 +336,8 @@ export interface CandidatePanelRow {
   compared?: boolean;
   /** Where this score sits in its cohort. Absent on older responses. */
   benchmark?: CohortStanding;
+  /** How many have reviewed it and whether they agree. Absent on older responses. */
+  review?: ReviewSummary;
   /** True when the window closed before the candidate submitted. */
   expired?: boolean;
   /** Whether they could account for what they submitted. Absent on older
@@ -404,6 +406,43 @@ export interface OrgInsights {
     /** Explanations that did not match the submitted code. A prompt, not a verdict. */
     off_code: number;
   };
+}
+
+/** One reviewer's filed opinion. */
+export interface StoredReview {
+  attempt_id: string;
+  reviewer_id: string;
+  reviewer_username: string;
+  verdict: string;
+  /** criterion name -> 1..4. A criterion they skipped is simply absent. */
+  ratings: Record<string, number>;
+  note: string | null;
+  submitted_at: string;
+}
+
+/**
+ * What reviewers said, without flattening it.
+ *
+ * `agreement` has a `single` state on purpose: agreement between one person
+ * and nobody is not agreement, and a lone review must never render as a
+ * consensus. Verdicts are counts, never a mean — a mean of three verdicts
+ * is highest exactly when the disagreement matters most.
+ */
+export interface ReviewSummary {
+  count: number;
+  verdicts: Record<string, number>;
+  agreement: "none" | "single" | "unanimous" | "leaning" | "split";
+  criteria: {
+    name: string;
+    /** Every rating given, sorted. Deliberately not averaged. */
+    ratings: number[];
+    /** Reviewers who left this one blank. Not a middle value. */
+    unrated: number;
+    low: number | null;
+    high: number | null;
+    /** Reviewers landed on opposite sides of a scale with no middle. */
+    disputed: boolean;
+  }[];
 }
 
 export type ProctoringEventType =
@@ -586,6 +625,23 @@ export const recruiterApi = {
       .then((r) => r.data),
   candidateDetail: (attempt_id: string) =>
     api.get(`/recruiter/candidates/${attempt_id}`).then((r) => r.data),
+  review: (
+    attempt_id: string,
+    verdict: string,
+    ratings: Record<string, number>,
+    note?: string,
+  ) =>
+    api
+      .post<{
+        review: StoredReview;
+        mine: StoredReview | null;
+        others: StoredReview[];
+        others_count: number;
+        withheld: boolean;
+        summary: ReviewSummary;
+        criteria: string[];
+      }>("/recruiter/review", { attempt_id, verdict, ratings, note })
+      .then((r) => r.data),
   decision: (attempt_id: string, verdict: string, note?: string, send_email = false) =>
     api
       .post("/recruiter/decision", { attempt_id, verdict, note, send_email })

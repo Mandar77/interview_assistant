@@ -13,6 +13,7 @@ import {
   ArrowUp,
   Bot,
   CheckCircle2,
+  ClipboardList,
   Copy,
   BarChart3,
   MessageSquare,
@@ -30,9 +31,11 @@ import {
   type CandidatePanelRow,
   type CohortStanding,
   type IntegrityAssessment,
+  type ReviewSummary,
+  type StoredReview,
 } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
-import { Button, EmptyState, Select, Skeleton } from "../../ui";
+import { Button, EmptyState, Select, Skeleton, Textarea } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, formatScore, getScoreColor } from "../../lib/utils";
 
@@ -228,6 +231,252 @@ function DefenceCell({ defence }: { defence?: DefenceSummary }) {
  * standing thin and the cell says the number is worth little -- which is a
  * more useful thing to show than either a confident percentile or a dash.
  */
+/**
+ * How many people have reviewed this, and whether they agree.
+ *
+ * `single` is its own state and reads as "1 review", never as agreement:
+ * one person concurring with nobody is not a consensus, and a panel that
+ * rendered it as one would tell a reader the opposite of the truth.
+ *
+ * Nothing here is averaged. "2 advance, 1 reject" is what a reviewer needs;
+ * a mean of three verdicts is at its most confident exactly when the
+ * disagreement is worst.
+ */
+const AGREEMENT_LABELS: Record<string, { text: string; tone: string }> = {
+  unanimous: { text: "agreed", tone: "var(--success)" },
+  leaning: { text: "agreed, next step differs", tone: "var(--text-muted)" },
+  split: { text: "split", tone: "var(--warning)" },
+};
+
+function ReviewCell({ review }: { review?: ReviewSummary }) {
+  if (!review || review.count === 0) {
+    return (
+      <span className="text-[var(--text-muted)]" title="Nobody has filed a review yet">
+        —
+      </span>
+    );
+  }
+  const agreement = AGREEMENT_LABELS[review.agreement];
+  return (
+    <span className="inline-flex items-center gap-1.5" data-testid="review-cell">
+      <ClipboardList size={14} className="text-[var(--text-muted)]" aria-hidden />
+      <span className="tabular font-medium text-[var(--text)]">{review.count}</span>
+      <span
+        className="text-xs"
+        style={{ color: agreement ? agreement.tone : "var(--text-muted)" }}
+      >
+        {/* A lone review says so rather than borrowing a consensus word. */}
+        {agreement ? agreement.text : "1 review"}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The scorecard, and everybody else's once yours is in.
+ *
+ * The withholding is the point. Reading somebody's "strong hire" before you
+ * write yours moves what you write, reliably, and nobody who does it notices
+ * that it did -- which is exactly why asking reviewers not to look does not
+ * work and the endpoint simply does not serve it. Until you file, you are
+ * told how many others exist and nothing else, because "nobody has looked at
+ * this" and "two people have and you cannot see them yet" are different
+ * things to be told.
+ *
+ * Four points and no middle: an even scale has no "fine either way", which
+ * is the rating people reach for when they have not decided.
+ */
+function Scorecard({
+  attemptId,
+  review,
+  onFiled,
+}: {
+  attemptId: string;
+  review: {
+    mine: StoredReview | null;
+    others: StoredReview[];
+    others_count: number;
+    withheld: boolean;
+    summary: ReviewSummary | null;
+    criteria: string[];
+    rating_labels: Record<string, string>;
+  };
+  onFiled: () => void;
+}) {
+  const [ratings, setRatings] = useState<Record<string, number>>(
+    () => review.mine?.ratings ?? {},
+  );
+  const [note, setNote] = useState(review.mine?.note ?? "");
+  const [verdict, setVerdict] = useState(review.mine?.verdict ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const file = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await recruiterApi.review(attemptId, verdict, ratings, note.trim() || undefined);
+      onFiled();
+    } catch {
+      setError("Could not file your review.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="mb-5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3"
+      data-testid="scorecard"
+    >
+      <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+        {review.mine ? "Your review" : "Your review — not yet filed"}
+      </p>
+
+      <div className="mt-3 space-y-2.5">
+        {review.criteria.map((name) => (
+          <div key={name}>
+            <p className="mb-1 text-sm text-[var(--text-secondary)]">{name}</p>
+            <div className="flex gap-1.5" role="group" aria-label={name}>
+              {[1, 2, 3, 4].map((value) => {
+                const picked = ratings[name] === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={picked}
+                    onClick={() =>
+                      setRatings((prev) => {
+                        // Clicking the chosen point again clears it. An
+                        // unrated criterion is a real answer -- "I did not
+                        // see enough to say" -- and a scorecard that cannot
+                        // express it collects guesses instead.
+                        const next = { ...prev };
+                        if (picked) delete next[name];
+                        else next[name] = value;
+                        return next;
+                      })
+                    }
+                    className={cn(
+                      "flex-1 rounded-[var(--radius-control)] border px-2 py-1.5 text-xs transition-[background-color,border-color,color]",
+                      picked
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]"
+                        : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)]",
+                    )}
+                  >
+                    {review.rating_labels[String(value)] ?? value}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3">
+        <p className="mb-1 text-sm text-[var(--text-secondary)]">Your verdict</p>
+        <div className="flex gap-1.5" role="group" aria-label="Your verdict">
+          {[
+            ["advance", "Advance"],
+            ["schedule_live", "Schedule"],
+            ["reject", "Reject"],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={verdict === value}
+              onClick={() => setVerdict(value)}
+              className={cn(
+                "flex-1 rounded-[var(--radius-control)] border px-2 py-1.5 text-xs transition-[background-color,border-color,color]",
+                verdict === value
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]"
+                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)]",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Textarea
+        rows={2}
+        className="mt-3 text-sm"
+        placeholder="What you saw, in your own words…"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+
+      {error && <p className="mt-2 text-xs text-[var(--error)]" role="alert">{error}</p>}
+
+      {/* The disabled state is the enforcement, not a second guard inside
+          `file`. A check there would be unreachable from the DOM -- browsers
+          do not fire click on a disabled button -- and an unreachable
+          defence is one no test can tell you has gone. */}
+      <Button size="sm" className="mt-3 w-full" onClick={file} loading={saving} disabled={!verdict}>
+        {review.mine ? "Update your review" : "File your review"}
+      </Button>
+
+      {/* What is being withheld, and why. A blank space here would read as
+          "nobody else has looked", which is a different and wrong thing. */}
+      {review.withheld && (
+        <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]" data-testid="withheld">
+          {review.others_count} other review{review.others_count === 1 ? "" : "s"} on
+          file. You will see {review.others_count === 1 ? "it" : "them"} once you have
+          filed your own — reading someone else's first changes what you write.
+        </p>
+      )}
+
+      {review.others.length > 0 && (
+        <div className="mt-4 border-t border-[var(--border)] pt-3" data-testid="other-reviews">
+          <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+            Other reviewers
+          </p>
+          {review.summary && (
+            <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
+              {Object.entries(review.summary.verdicts)
+                .map(([v, n]) => `${n} ${v.replace("_", " ")}`)
+                .join(" · ")}
+              {review.summary.agreement === "split" && (
+                <span className="text-[var(--warning)]"> — split</span>
+              )}
+            </p>
+          )}
+          {review.others.map((other) => (
+            <div key={other.reviewer_id} className="mt-2.5">
+              <p className="text-sm text-[var(--text)]">
+                {other.reviewer_username}
+                <span className="ml-2 text-xs capitalize text-[var(--text-muted)]">
+                  {other.verdict.replace("_", " ")}
+                </span>
+              </p>
+              {other.note && (
+                <p className="mt-0.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">
+                  {other.note}
+                </p>
+              )}
+            </div>
+          ))}
+
+          {/* The spread, never a mean. A 1 and a 4 average to the same 2.5
+              as two 2s and a 3, and those are opposite situations. */}
+          {review.summary?.criteria
+            .filter((c) => c.ratings.length > 0)
+            .map((c) => (
+              <p key={c.name} className="mt-1.5 text-xs text-[var(--text-muted)]">
+                {c.name}: {c.ratings.join(", ")}
+                {c.unrated > 0 && ` · ${c.unrated} did not rate it`}
+                {c.disputed && (
+                  <span className="text-[var(--warning)]"> · reviewers disagree</span>
+                )}
+              </p>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type ScoreBucket = NonNullable<CohortStanding["distribution"]>[number];
 
 function StandingCell({ standing }: { standing?: CohortStanding }) {
@@ -341,6 +590,7 @@ type SortKey =
   | "matches"
   | "defence"
   | "standing"
+  | "reviews"
   | "submitted";
 
 const INTEGRITY_RANK: Record<string, number> = { none: 0, low: 1, medium: 2, high: 3 };
@@ -371,6 +621,14 @@ function sortValue(row: CandidatePanelRow, key: SortKey): number | string | null
       const d = row.defence;
       if (!d?.required || d.status !== "completed") return null;
       return d.defence_score;
+    }
+    case "reviews": {
+      const r = row.review;
+      // Unreviewed is unmeasured, not "least contentious". A split outranks
+      // agreement because the reason to sort this column is to find the
+      // candidates somebody needs to settle an argument about.
+      if (!r || r.count === 0) return null;
+      return r.agreement === "split" ? 1000 + r.count : r.count;
     }
     case "standing":
       // Not compared is not "worst". It is the column with no cohort behind
@@ -587,6 +845,7 @@ export default function RecruiterPanel() {
                     ["Matches", "matches"],
                     ["Defence", "defence"],
                     ["Standing", "standing"],
+                    ["Reviews", "reviews"],
                     ["Submitted", "submitted"],
                   ] as [string, SortKey][]
                 ).map(([label, column]) => (
@@ -629,6 +888,9 @@ export default function RecruiterPanel() {
                     </td>
                     <td className="px-5 py-3.5">
                       <StandingCell standing={r.benchmark} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <ReviewCell review={r.review} />
                     </td>
                     <td className="px-5 py-3.5 text-[var(--text-secondary)]">
                       {r.submitted_at ? new Date(r.submitted_at).toLocaleDateString() : "—"}
@@ -1103,12 +1365,33 @@ export default function RecruiterPanel() {
               </ul>
             )}
 
-            <div className="grid grid-cols-3 gap-2 pt-2">
+            {/* One person's reading, kept apart from the hiring decision
+                below it. A decision row's id IS the attempt id and is
+                upserted, so before this existed a second recruiter's verdict
+                replaced the first in place, with no record that a first
+                opinion had ever been formed. */}
+            {detail.review && (
+              <Scorecard
+                // Keyed by attempt, so opening a second candidate does not
+                // inherit the first one's ratings. The form holds its own
+                // state and React reconciles by position, which without this
+                // means reviewing B with A's scorecard already filled in.
+                key={detail.attempt.id}
+                attemptId={detail.attempt.id}
+                review={detail.review}
+                onFiled={() => void openDetail(detail.attempt.id)}
+              />
+            )}
+
+            <div className="grid grid-cols-3 gap-2 pt-2" data-testid="decision-actions">
               <Button size="sm" onClick={() => decide(detail.attempt.id, "advance")} loading={working}>Advance</Button>
               <Button size="sm" variant="secondary" onClick={() => decide(detail.attempt.id, "schedule_live")} loading={working}>Schedule</Button>
               <Button size="sm" variant="danger" onClick={() => decide(detail.attempt.id, "reject")} loading={working}>Reject</Button>
             </div>
-            <p className="mt-2 text-center text-xs text-[var(--text-muted)]">Advance / Reject email the candidate automatically.</p>
+            <p className="mt-2 text-center text-xs leading-relaxed text-[var(--text-muted)]">
+              This is the decision the candidate is told about. Advance / Reject email them
+              automatically. Reviews above are internal and are not replaced by it.
+            </p>
           </div>
         </div>
       )}

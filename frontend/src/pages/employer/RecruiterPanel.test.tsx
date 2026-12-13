@@ -31,11 +31,13 @@ vi.mock("react-router-dom", async () => {
 const candidates = vi.fn();
 const candidateDetail = vi.fn();
 const decision = vi.fn();
+const review = vi.fn();
 vi.mock("../../api/platform", () => ({
   recruiterApi: {
     candidates: (...a: unknown[]) => candidates(...a),
     candidateDetail: (...a: unknown[]) => candidateDetail(...a),
     decision: (...a: unknown[]) => decision(...a),
+    review: (...a: unknown[]) => review(...a),
   },
   assessmentApi: {
     list: (...a: unknown[]) => listAssessments(...a),
@@ -111,14 +113,16 @@ function renderPage() {
 /**
  * Open the decision drawer for the first candidate and return its action row.
  *
- * Scoped deliberately: "Schedule" is also an employer nav item, rendered
- * twice by AppShell (desktop and mobile), so an unscoped query for it would
- * be ambiguous and, worse, could pass by clicking navigation.
+ * Scoped deliberately, twice over. "Schedule" is also an employer nav item,
+ * rendered twice by AppShell (desktop and mobile), so an unscoped query
+ * could pass by clicking navigation. And the scorecard above the bar now has
+ * its own Advance / Schedule / Reject, which is a different act on a
+ * different row -- resolving through the bar's own testid keeps the two
+ * apart rather than letting a test file a review and call it a decision.
  */
 async function openDrawer(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Review" }));
-  const advance = await screen.findByRole("button", { name: "Advance" });
-  return within(advance.parentElement as HTMLElement);
+  return within(await screen.findByTestId("decision-actions"));
 }
 
 beforeEach(() => {
@@ -132,6 +136,7 @@ beforeEach(() => {
   candidates.mockResolvedValue([row()]);
   candidateDetail.mockResolvedValue(detail());
   decision.mockResolvedValue({ status: "ok" });
+  review.mockResolvedValue({ status: "ok" });
 });
 
 describe("the candidate table", () => {
@@ -1202,5 +1207,236 @@ describe("where a score sits among the others", () => {
     renderPage();
     await openDrawer(user);
     expect(screen.queryByTestId("drawer-standing")).not.toBeInTheDocument();
+  });
+});
+
+describe("several opinions on one candidate", () => {
+  const names = () =>
+    screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent);
+
+  function summary(over: Record<string, unknown> = {}) {
+    return {
+      count: 2,
+      verdicts: { advance: 1, reject: 1 },
+      agreement: "split",
+      criteria: [
+        { name: "Role fit", ratings: [1, 4], unrated: 0, low: 1, high: 4, disputed: true },
+        { name: "Code quality", ratings: [3], unrated: 1, low: 3, high: 3, disputed: false },
+      ],
+      ...over,
+    };
+  }
+
+  function reviewBlock(over: Record<string, unknown> = {}) {
+    return {
+      mine: null,
+      others: [],
+      others_count: 0,
+      withheld: false,
+      summary: null,
+      criteria: ["Role fit", "Code quality"],
+      rating_labels: { "1": "Strong no", "2": "No", "3": "Yes", "4": "Strong yes" },
+      ...over,
+    };
+  }
+
+  it("shows how many reviewed it and whether they agree", async () => {
+    candidates.mockResolvedValue([row({ review: summary() })]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Reviews")).toHaveTextContent("2");
+    expect(cellUnder("Reviews")).toHaveTextContent("split");
+  });
+
+  it("never calls a lone review a consensus", async () => {
+    candidates.mockResolvedValue([
+      row({ review: summary({ count: 1, verdicts: { advance: 1 }, agreement: "single" }) }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Reviews")).toHaveTextContent("1 review");
+    expect(cellUnder("Reviews")).not.toHaveTextContent(/agreed|unanimous/i);
+  });
+
+  it("distinguishes agreeing on the next step from agreeing at all", async () => {
+    candidates.mockResolvedValue([
+      row({
+        review: summary({
+          verdicts: { advance: 1, schedule_live: 1 },
+          agreement: "leaning",
+        }),
+      }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Reviews")).toHaveTextContent(/next step differs/i);
+    expect(cellUnder("Reviews")).not.toHaveTextContent(/split/i);
+  });
+
+  it("shows a dash when nobody has reviewed it", async () => {
+    candidates.mockResolvedValue([
+      row({ review: { count: 0, verdicts: {}, agreement: "none", criteria: [] } }),
+    ]);
+    renderPage();
+    await screen.findByText("dana");
+    expect(cellUnder("Reviews")).toHaveTextContent("—");
+    expect(screen.queryByTestId("review-cell")).not.toBeInTheDocument();
+  });
+
+  it("sorts contested candidates to the top and unreviewed off the scale", async () => {
+    const user = userEvent.setup();
+    candidates.mockResolvedValue([
+      row({ attempt_id: "a", candidate_username: "agreed", review: summary({ count: 3, agreement: "unanimous" }) }),
+      row({ attempt_id: "b", candidate_username: "contested", review: summary({ count: 2, agreement: "split" }) }),
+      row({ attempt_id: "c", candidate_username: "unreviewed", review: { count: 0, verdicts: {}, agreement: "none", criteria: [] } }),
+    ]);
+    renderPage();
+    await screen.findByText("contested");
+
+    await user.click(screen.getByRole("button", { name: /reviews/i }));
+    // The reason to sort this column is to find the arguments somebody has
+    // to settle, so a split outranks a larger agreement.
+    expect(names()).toEqual(["contested", "agreed", "unreviewed"]);
+
+    await user.click(screen.getByRole("button", { name: /reviews/i }));
+    // Reversed -- and unreviewed is still last, because it is unmeasured
+    // rather than the least contentious.
+    expect(names()).toEqual(["agreed", "contested", "unreviewed"]);
+  });
+
+  it("withholds other reviews until yours is filed, and says so", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({ review: reviewBlock({ others_count: 2, withheld: true }) }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(screen.getByTestId("withheld")).toHaveTextContent(/2 other reviews on file/i);
+    expect(screen.getByTestId("withheld")).toHaveTextContent(
+      /reading someone else's first changes what you write/i,
+    );
+    expect(screen.queryByTestId("other-reviews")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about withholding when nobody else has looked", async () => {
+    const user = userEvent.setup();
+    // The scorecard has to be ON SCREEN for this to mean anything -- an
+    // earlier version of this test used a fixture with no review block at
+    // all, so it passed because the whole component was absent.
+    candidateDetail.mockResolvedValue(
+      detail({ review: reviewBlock({ others_count: 0, withheld: false }) }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    expect(screen.getByTestId("scorecard")).toBeInTheDocument();
+    // A line saying something is hidden would imply an opinion exists that
+    // is being kept from the reader.
+    expect(screen.queryByTestId("withheld")).not.toBeInTheDocument();
+  });
+
+  it("shows the others once yours is in, with the spread and not a mean", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        review: reviewBlock({
+          mine: { reviewer_id: "e1", reviewer_username: "recruiter", verdict: "advance", ratings: { "Role fit": 4 }, note: null },
+          others: [
+            { reviewer_id: "e2", reviewer_username: "sam", verdict: "reject", ratings: { "Role fit": 1 }, note: "struggled on the follow-up" },
+          ],
+          others_count: 1,
+          withheld: false,
+          summary: summary(),
+        }),
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    const others = within(screen.getByTestId("other-reviews"));
+    expect(others.getByText("sam")).toBeInTheDocument();
+    expect(others.getByText(/struggled on the follow-up/)).toBeInTheDocument();
+    expect(others.getByText(/1 advance · 1 reject/)).toBeInTheDocument();
+    // The ratings themselves, not an average of them.
+    expect(others.getByText(/Role fit: 1, 4/)).toBeInTheDocument();
+    expect(others.getByText(/reviewers disagree/i)).toBeInTheDocument();
+    expect(others.getByText(/1 did not rate it/i)).toBeInTheDocument();
+  });
+
+  it("files a review with the ratings and verdict that were picked", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(detail({ review: reviewBlock() }));
+    renderPage();
+    await openDrawer(user);
+
+    const card = within(screen.getByTestId("scorecard"));
+    await user.click(within(card.getByRole("group", { name: "Role fit" })).getByText("Strong yes"));
+    await user.click(within(card.getByRole("group", { name: "Your verdict" })).getByText("Advance"));
+    await user.type(card.getByPlaceholderText(/in your own words/i), "clear reasoning");
+    await user.click(card.getByRole("button", { name: /file your review/i }));
+
+    await waitFor(() => expect(review).toHaveBeenCalled());
+    expect(review).toHaveBeenCalledWith("at1", "advance", { "Role fit": 4 }, "clear reasoning");
+  });
+
+  it("will not file a review with no verdict in it", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(detail({ review: reviewBlock() }));
+    renderPage();
+    await openDrawer(user);
+
+    const card = within(screen.getByTestId("scorecard"));
+    await user.click(within(card.getByRole("group", { name: "Role fit" })).getByText("Yes"));
+    expect(card.getByRole("button", { name: /file your review/i })).toBeDisabled();
+  });
+
+  it("lets a reviewer unrate a criterion they cannot judge", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(detail({ review: reviewBlock() }));
+    renderPage();
+    await openDrawer(user);
+
+    const card = within(screen.getByTestId("scorecard"));
+    const group = within(card.getByRole("group", { name: "Role fit" }));
+    await user.click(group.getByText("Yes"));
+    expect(group.getByText("Yes")).toHaveAttribute("aria-pressed", "true");
+    // Clicking it again clears it. "I did not see enough to say" is a real
+    // answer, and a scorecard that cannot express it collects guesses.
+    await user.click(group.getByText("Yes"));
+    expect(group.getByText("Yes")).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(within(card.getByRole("group", { name: "Your verdict" })).getByText("Reject"));
+    await user.click(card.getByRole("button", { name: /file your review/i }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith("at1", "reject", {}, undefined));
+  });
+
+  it("loads your own review back into the form", async () => {
+    const user = userEvent.setup();
+    candidateDetail.mockResolvedValue(
+      detail({
+        review: reviewBlock({
+          mine: { reviewer_id: "e1", reviewer_username: "recruiter", verdict: "reject", ratings: { "Code quality": 2 }, note: "shaky" },
+        }),
+      }),
+    );
+    renderPage();
+    await openDrawer(user);
+
+    const card = within(screen.getByTestId("scorecard"));
+    expect(card.getByPlaceholderText(/in your own words/i)).toHaveValue("shaky");
+    expect(
+      within(card.getByRole("group", { name: "Code quality" })).getByText("No"),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(card.getByRole("button", { name: /update your review/i })).toBeInTheDocument();
+  });
+
+  it("says the hiring decision does not replace the reviews", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openDrawer(user);
+    expect(
+      screen.getByText(/Reviews above are internal and are not replaced by it/i),
+    ).toBeInTheDocument();
   });
 });
