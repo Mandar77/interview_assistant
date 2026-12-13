@@ -89,6 +89,15 @@ jobs:
         working-directory: backend
         run: python tests/test_sql_repository.py
 
+      # Constructing a SqlRepository makes no network call, so an instance
+      # pointed at a project where schema.sql was never run -- or handed the
+      # anon key, which RLS denies everything by design -- reported
+      # "ok (SqlRepository)" and then failed every request. healthcheck()
+      # existed for this and nothing called it.
+      - name: Readiness probe tests
+        working-directory: backend
+        run: python tests/test_readiness.py
+
       # The redirect cases are the point: validating only the submitted URL
       # and then following redirects automatically is the common half-fix.
       - name: SSRF guard tests

@@ -255,6 +255,46 @@ async def contract(repo, label: str) -> None:
 
     check(f"{label}: other collections are unaffected", await repo.find("other") == [])
 
+    # --- the patterns the platform added after this contract was written ---
+    #
+    # Every one of these is used by a route today and none was covered. On the
+    # SQL backend they become a PostgREST query string, and a disagreement
+    # between the two implementations here surfaces as data that silently
+    # cannot be found -- which is the failure mode this whole file exists for.
+
+    # Two fields at once: the recruiter drawer reads reviews by attempt AND
+    # org, so a cross-org read cannot be arranged by guessing an attempt id.
+    await repo.insert(C, {"id": "pair-1", "owner": "u1", "tenant": "org-a", "rank": 7})
+    await repo.insert(C, {"id": "pair-2", "owner": "u1", "tenant": "org-b", "rank": 7})
+    both = await repo.find(C, where={"owner": "u1", "tenant": "org-a"})
+    check(f"{label}: two fields in a where are ANDed",
+          [d["id"] for d in both] == ["pair-1"], str([d["id"] for d in both]))
+    check(f"{label}: a non-matching second field excludes the row",
+          await repo.find(C, where={"owner": "u1", "tenant": "org-zz"}) == [])
+
+    # The audit log builds a composite id: org, an ISO timestamp, the action
+    # and the target, joined with colons. It therefore carries ':' and '.',
+    # which have meaning in a URL -- and on the SQL backend the id goes into
+    # one.
+    awkward = "org-1:2026-12-13T05:30:00.164356Z:assessment.created:ass-9"
+    await repo.insert(C, {"id": awkward, "owner": "u1", "rank": 8})
+    got = await repo.get(C, awkward)
+    check(f"{label}: an id with colons and dots round-trips",
+          got is not None and got["id"] == awkward, str(got))
+    check(f"{label}: and is findable by a field",
+          any(d["id"] == awkward for d in await repo.find(C, where={"rank": 8})))
+    check(f"{label}: and deletable", await repo.delete(C, awkward) is True)
+
+    # Invites are looked up by a 64-character hex digest, and nothing else
+    # about the row is known at that point.
+    digest = "f" * 64
+    await repo.insert(C, {"id": "inv-1", "token_hash": digest, "rank": 9})
+    found = await repo.find(C, where={"token_hash": digest})
+    check(f"{label}: a row is findable by a long opaque field",
+          [d["id"] for d in found] == ["inv-1"], str(found))
+    check(f"{label}: a wrong digest finds nothing",
+          await repo.find(C, where={"token_hash": "a" * 64}) == [])
+
 
 async def main() -> int:
     print("\n[CONTRACT] JsonRepository (real files)")

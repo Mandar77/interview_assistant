@@ -245,8 +245,55 @@ def liveness():
     return {"status": "alive"}
 
 
+#: How long a database probe result is reused for.
+#:
+#: /readyz is unauthenticated AND exempt from rate limiting, deliberately --
+#: a limiter that 429s the readiness probe teaches the platform to drain a
+#: healthy instance. That makes an unguarded outbound call from here a lever
+#: anybody can pull: hammer /readyz, and this process hammers Supabase. The
+#: cache bounds outbound probes to one per interval however many arrive.
+_PROBE_TTL_SECONDS = 10.0
+_last_probe: tuple[float, bool, str] | None = None
+
+
+async def _probe_repository(repo) -> tuple[bool, str]:
+    """Does the storage backend actually answer?
+
+    Constructing a SqlRepository proves only that a URL and a key were set.
+    It makes no network call, so an instance pointed at a project where
+    schema.sql was never run -- or handed the anon key instead of
+    service_role -- used to report "ok (SqlRepository)" here and then fail
+    every single request. `healthcheck()` existed for this and nothing had
+    ever called it.
+    """
+    global _last_probe
+
+    probe = getattr(repo, "healthcheck", None)
+    if probe is None:
+        # JsonRepository writes to a local disk. If that is broken the
+        # process has larger problems and will have failed before here.
+        return True, f"ok ({type(repo).__name__})"
+
+    now = time.monotonic()
+    if _last_probe is not None and now - _last_probe[0] < _PROBE_TTL_SECONDS:
+        return _last_probe[1], _last_probe[2]
+
+    healthy = await probe()
+    detail = (
+        f"ok ({type(repo).__name__})"
+        if healthy
+        else (
+            f"error: {type(repo).__name__} is configured but did not answer. "
+            "Check SUPABASE_URL and SUPABASE_KEY, that the key is the "
+            "service_role one, and that backend/db/schema.sql has been run."
+        )
+    )
+    _last_probe = (now, healthy, detail)
+    return healthy, detail
+
+
 @app.get("/readyz")
-def readiness(response: Response):
+async def readiness(response: Response):
     """Should this instance receive traffic?
 
     Unlike liveness, this does check what the process needs in order to serve a
@@ -258,7 +305,9 @@ def readiness(response: Response):
 
     try:
         repo = get_repository()
-        checks["repository"] = f"ok ({type(repo).__name__})"
+        healthy, detail = await _probe_repository(repo)
+        checks["repository"] = detail
+        ok = healthy
     except Exception as exc:  # noqa: BLE001
         # The exception TYPE alone is not actionable -- "RuntimeError" could be
         # unset credentials, a missing table or a rejected key, and the
