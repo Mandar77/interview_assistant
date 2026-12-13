@@ -26,6 +26,7 @@ import AuthPage from "./pages/AuthPage";
 import EmployerDashboard from "./pages/employer/EmployerDashboard";
 import AssessmentBuilder from "./pages/employer/AssessmentBuilder";
 import RecruiterPanel from "./pages/employer/RecruiterPanel";
+import InsightsPage from "./pages/employer/InsightsPage";
 import CultureScraper from "./pages/employer/CultureScraper";
 import SchedulerPage from "./pages/employer/SchedulerPage";
 import CandidateWorkspace from "./pages/candidate/CandidateWorkspace";
@@ -75,6 +76,14 @@ function App() {
             element={
               <ProtectedRoute roles={["employer_admin", "employer_member"]}>
                 <RecruiterPanel />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/employer/insights"
+            element={
+              <ProtectedRoute roles={["employer_admin", "employer_member"]}>
+                <InsightsPage />
               </ProtectedRoute>
             }
           />

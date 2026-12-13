@@ -26,6 +26,7 @@ from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service import similarity as sim
 from services.proctoring_service.suspicion import score_integrity
 from services.comms_service import benchmark as bench
+from services.comms_service import insights
 from services.comms_service.mailer import (
     invite_email,
     result_email,
@@ -133,6 +134,67 @@ def _assistant_offered(assessment: Optional[dict]) -> Optional[bool]:
     if assessment is None:
         return None
     return bool((assessment.get("permissions") or {}).get("allow_ai_assistant"))
+
+
+@router.get("/analytics")
+async def analytics(
+    assessment_id: Optional[str] = None,
+    user: PublicUser = Depends(get_employer_user),
+):
+    """Org-level figures: the funnel, outcomes, scores, integrity, defence.
+
+    Everything this product measures was readable one candidate at a time and
+    nowhere in aggregate. `/progress` looks like it answers this and does not
+    -- it reads the candidate's own practice sessions out of their browser.
+
+    Three bulk reads plus one per distinct assessment -- never one per
+    attempt. The arithmetic and the refusals live in `insights`, which is
+    pure and tested on rows alone.
+    """
+    repo = get_repository()
+    where = {"org_id": user.org_id}
+    if assessment_id:
+        where["assessment_id"] = assessment_id
+
+    attempts = await repo.find(ATTEMPTS, where=where)
+    assignments = await repo.find(ASSIGNMENTS, where=where)
+
+    # One read per distinct assessment, not per attempt: a panel of fifty
+    # attempts usually spans two or three.
+    assessments: dict = {}
+    for aid in {a.get("assessment_id") for a in attempts} | (
+        {assessment_id} if assessment_id else set()
+    ):
+        if aid is not None:
+            assessments[aid] = await repo.get(ASSESSMENTS, aid)
+
+    # One read, not one per attempt. A decision carries org_id, so the whole
+    # org's verdicts come back together and are indexed here; a decision for
+    # an assessment outside the filter is simply never looked up.
+    decisions = {
+        d["attempt_id"]: d
+        for d in await repo.find(DECISIONS, where={"org_id": user.org_id})
+        if d.get("attempt_id")
+    }
+
+    report = insights.build(
+        assignments=assignments,
+        attempts=attempts,
+        assessments=assessments,
+        decisions=decisions,
+    )
+    report["scope"] = {
+        "assessment_id": assessment_id,
+        "assessment_title": (
+            (assessments.get(assessment_id) or {}).get("title") if assessment_id else None
+        ),
+        # How many assessments these numbers span. An unfiltered page mixing
+        # three screens of different difficulty has a median that means less
+        # than it looks, and the page says so rather than leaving a reader to
+        # work it out.
+        "assessments": len([a for a in assessments.values() if a]),
+    }
+    return report
 
 
 @router.get("/candidates")
