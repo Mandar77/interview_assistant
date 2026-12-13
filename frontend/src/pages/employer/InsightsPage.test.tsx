@@ -31,8 +31,16 @@ vi.mock("react-router-dom", async () => {
 
 const analytics = vi.fn();
 const listAssessments = vi.fn();
+// The page embeds the audit log, which calls this. Left unmocked it is
+// undefined, the call throws, and the embedded log quietly renders its error
+// state while every assertion in this file still passes -- a mock gap that
+// hides a real screen.
+const auditLog = vi.fn();
 vi.mock("../../api/platform", () => ({
-  recruiterApi: { analytics: (...a: unknown[]) => analytics(...a) },
+  recruiterApi: {
+    analytics: (...a: unknown[]) => analytics(...a),
+    audit: (...a: unknown[]) => auditLog(...a),
+  },
   assessmentApi: { list: (...a: unknown[]) => listAssessments(...a) },
 }));
 
@@ -105,6 +113,32 @@ beforeEach(() => {
     { id: "as2", title: "Backend Screen" },
   ]);
   analytics.mockResolvedValue(report());
+  auditLog.mockResolvedValue({ entries: [], total: 0, actions: [] });
+});
+
+describe("the activity log", () => {
+  it("is on the page, because the question it answers is the one being asked", async () => {
+    auditLog.mockResolvedValue({
+      entries: [
+        {
+          org_id: "o1",
+          actor_id: "e1",
+          actor_username: "dana",
+          action: "assessment.published",
+          description: "published an assessment",
+          target_type: "assessment",
+          target_id: "as1",
+          detail: {},
+          at: "2026-02-01T09:30:00Z",
+        },
+      ],
+      total: 1,
+      actions: ["assessment.published"],
+    });
+    renderPage();
+    expect(await screen.findByTestId("audit-log")).toBeInTheDocument();
+    expect(screen.getByText("published an assessment")).toBeInTheDocument();
+  });
 });
 
 describe("the headline figures", () => {

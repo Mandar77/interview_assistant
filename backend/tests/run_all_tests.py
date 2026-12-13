@@ -70,6 +70,7 @@ class MasterTestRunner:
             TestSuite("Scorecards", "test_scorecards.py", 180),
             TestSuite("Question bank", "test_question_bank.py", 180),
             TestSuite("Blind review", "test_blind_review.py", 180),
+            TestSuite("Audit log", "test_audit_log.py", 180),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI
