@@ -260,9 +260,18 @@ async def create_invite(
         invited_by_username=user.username,
     )
     await repo.insert(INVITES, invite)
+    # Only server-generated values. `invite["id"]` comes from `secrets` and
+    # the flag is a comparison, so neither can carry a forged log line --
+    # utils/observability.py strips control characters centrally, but not
+    # adding a 43rd call site for that to cover is cheaper than relying on it.
+    # The org is not repeated here: the invite row carries it, and the
+    # formatter already stamps a request id to correlate on.
     logger.info(
         "org invite created",
-        extra={"org_id": user.org_id, "invite_id": invite["id"], "role": invite["role"]},
+        extra={
+            "invite_id": invite["id"],
+            "admin_invite": invite["role"] == org_invites.INVITABLE_ROLES[1],
+        },
     )
     return {
         "invite": {k: v for k, v in invite.items() if k != "token_hash"},
