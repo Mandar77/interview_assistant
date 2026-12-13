@@ -28,6 +28,7 @@ from services.proctoring_service import similarity as sim
 from services.proctoring_service.suspicion import score_integrity
 from services.proctoring_service.timing import iso, utc_now
 from services.comms_service import benchmark as bench
+from services.comms_service import blinding
 from services.comms_service import insights
 from services.comms_service import scorecards
 from services.comms_service.mailer import (
@@ -279,55 +280,64 @@ async def list_candidates(
             att, turns, assistant_offered=_assistant_offered(assessment)
         )
 
+        # Blind review: the name is replaced in the RESPONSE, not hidden in
+        # the client, and lifts for this reviewer the moment they have filed
+        # their own review of this attempt.
+        attempt_reviews = reviews_by_attempt.get(att["id"], [])
+        row = {
+            "attempt_id": att["id"],
+            "assessment_id": att["assessment_id"],
+            "candidate_username": att.get("candidate_username"),
+            "status": att.get("status"),
+            "overall_score": att.get("overall_score"),
+            "proctoring_summary": att.get("proctoring_summary", {}),
+            # The raw counts stay for anything already reading them. The
+            # weighted read is what the table should show: summing every
+            # event type made a blocked copy worth as much as a second
+            # face on camera.
+            "integrity": integrity.to_dict(),
+            "ai_usage": {
+                "available": ai_summary["available"],
+                "used": ai_summary["used"],
+                "total_turns": ai_summary["total_turns"],
+                "overall_agent_share": ai_summary["overall_agent_share"],
+                "notable": ai_summary["notable"],
+            },
+            # How many people have reviewed this, and whether they
+            # agree. Counts, never an average -- two advances and a
+            # reject is the thing a reviewer needs to see, and a mean
+            # of three verdicts is highest exactly when it matters most.
+            "review": scorecards.summarise(
+                reviews_by_attempt.get(att["id"], []),
+                scorecards.criteria_for(assessment),
+            ),
+            # Where this score sits among everyone who took the same
+            # assessment. `compared: false` means there was nobody to
+            # compare against -- which a reviewer reads very differently
+            # from "compared, and they are middling".
+            "benchmark": (
+                standings.standing(att) if standings else bench.NOT_COMPARED
+            ).to_dict(),
+            # None means no comparison was run (an unfiltered panel,
+            # or a cohort of one). Absent is not the same as clean.
+            "similarity": best_match.to_dict() if best_match else None,
+            "compared": cohort is not None,
+            # Whether they could account for what they submitted. The
+            # column that turns the agent share above from a statistic
+            # into a judgement -- reported beside it and never folded
+            # into it, because one is a measurement of the code and the
+            # other is a measurement of the person.
+            "defence": defence.summarise(att, (assessment or {}).get("permissions")),
+            "expired": att.get("expired", False),
+            "submitted_at": att.get("submitted_at"),
+            "verdict": (decision or {}).get("verdict", RecruiterVerdict.PENDING.value),
+        }
         panel.append(
-            {
-                "attempt_id": att["id"],
-                "assessment_id": att["assessment_id"],
-                "candidate_username": att.get("candidate_username"),
-                "status": att.get("status"),
-                "overall_score": att.get("overall_score"),
-                "proctoring_summary": att.get("proctoring_summary", {}),
-                # The raw counts stay for anything already reading them. The
-                # weighted read is what the table should show: summing every
-                # event type made a blocked copy worth as much as a second
-                # face on camera.
-                "integrity": integrity.to_dict(),
-                "ai_usage": {
-                    "available": ai_summary["available"],
-                    "used": ai_summary["used"],
-                    "total_turns": ai_summary["total_turns"],
-                    "overall_agent_share": ai_summary["overall_agent_share"],
-                    "notable": ai_summary["notable"],
-                },
-                # How many people have reviewed this, and whether they
-                # agree. Counts, never an average -- two advances and a
-                # reject is the thing a reviewer needs to see, and a mean
-                # of three verdicts is highest exactly when it matters most.
-                "review": scorecards.summarise(
-                    reviews_by_attempt.get(att["id"], []),
-                    scorecards.criteria_for(assessment),
-                ),
-                # Where this score sits among everyone who took the same
-                # assessment. `compared: false` means there was nobody to
-                # compare against -- which a reviewer reads very differently
-                # from "compared, and they are middling".
-                "benchmark": (
-                    standings.standing(att) if standings else bench.NOT_COMPARED
-                ).to_dict(),
-                # None means no comparison was run (an unfiltered panel,
-                # or a cohort of one). Absent is not the same as clean.
-                "similarity": best_match.to_dict() if best_match else None,
-                "compared": cohort is not None,
-                # Whether they could account for what they submitted. The
-                # column that turns the agent share above from a statistic
-                # into a judgement -- reported beside it and never folded
-                # into it, because one is a measurement of the code and the
-                # other is a measurement of the person.
-                "defence": defence.summarise(att, (assessment or {}).get("permissions")),
-                "expired": att.get("expired", False),
-                "submitted_at": att.get("submitted_at"),
-                "verdict": (decision or {}).get("verdict", RecruiterVerdict.PENDING.value),
-            }
+            blinding.apply_to_row(
+                row,
+                blind=blinding.blind_required(assessment),
+                reviewed=blinding.reviewed_by(attempt_reviews, user.id),
+            )
         )
     return panel
 
@@ -382,8 +392,17 @@ async def candidate_detail(
         logger.exception("Could not load the cohort for attempt %s", attempt_id)
     best_match = cohort.max_for(attempt_id) if cohort else None
 
+    blind = blinding.blind_required(assessment) and not own_review
     return {
-        "attempt": att,
+        # The same replacement the panel row gets, for the same reason. The
+        # drawer is where a reviewer spends their attention, so leaving the
+        # name here would make the panel's blinding decorative.
+        "attempt": (
+            {**att, "candidate_username": blinding.pseudonym(att.get("id"))}
+            if blind
+            else att
+        ),
+        "blinded": blind,
         "events": events,
         "assessment_title": assessment.get("title") if assessment else None,
         "decision": decision,

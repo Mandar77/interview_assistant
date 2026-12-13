@@ -258,6 +258,15 @@ jobs:
         working-directory: backend
         run: python tests/test_question_bank.py
 
+      # A name carries a gender, an ethnicity and a university, and all three
+      # move how the same submission reads. These assert the name is gone
+      # from the RESPONSE rather than hidden in the client, that the blind
+      # lifts per reviewer and not per attempt, and that the stored row is
+      # never written over.
+      - name: Blind review tests
+        working-directory: backend
+        run: python tests/test_blind_review.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
+  EyeOff,
   BarChart3,
   MessageSquare,
   ShieldAlert,
@@ -814,6 +815,22 @@ export default function RecruiterPanel() {
         )}
       </div>
 
+      {/* Said once, above the table, rather than repeated per row. A
+          reviewer needs to know the rule, not be reminded of it fifty
+          times. */}
+      {!loading && sorted.some((r) => r.blinded) && (
+        <p
+          className="mb-3 flex items-start gap-2 text-sm text-[var(--text-muted)]"
+          data-testid="blind-notice"
+        >
+          <EyeOff size={14} className="mt-0.5 shrink-0" aria-hidden />
+          Names are hidden on this assessment until you file your own review of
+          a candidate. Judge the work first — a name carries a gender, an
+          ethnicity and a university, and all three move how the same
+          submission reads.
+        </p>
+      )}
+
       {loading ? (
         <div className="space-y-2">
           {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
@@ -870,7 +887,21 @@ export default function RecruiterPanel() {
                 const flags = Object.values(r.proctoring_summary || {}).reduce((a, b) => a + b, 0);
                 return (
                   <tr key={r.attempt_id} className="transition-colors hover:bg-[var(--surface-2)]">
-                    <td className="px-5 py-3.5 font-medium text-[var(--text)]">{r.candidate_username}</td>
+                    <td className="px-5 py-3.5 font-medium text-[var(--text)]">
+                      <span className="inline-flex items-center gap-1.5">
+                        {r.candidate_username}
+                        {/* A pseudonym with no explanation reads as a bug,
+                            or worse as a candidate who declined to give
+                            their name. */}
+                        {r.blinded && (
+                          <EyeOff
+                            size={13}
+                            className="text-[var(--text-muted)]"
+                            aria-label="Name hidden until you file your review"
+                          />
+                        )}
+                      </span>
+                    </td>
                     <td className={cn("px-5 py-3.5 font-mono font-semibold", scoreColor(r.overall_score))}>
                       {formatScore(r.overall_score)}<span className="text-[var(--text-muted)]">/100</span>
                     </td>
@@ -920,7 +951,18 @@ export default function RecruiterPanel() {
           >
             <div className="mb-4 flex items-start justify-between">
               <div>
-                <h2 className="text-lg font-semibold text-[var(--text)]">{detail.attempt.candidate_username}</h2>
+                <h2 className="text-lg font-semibold text-[var(--text)]">
+                  <span className="inline-flex items-center gap-2">
+                    {detail.attempt.candidate_username}
+                    {detail.blinded && (
+                      <EyeOff
+                        size={15}
+                        className="text-[var(--text-muted)]"
+                        aria-label="Name hidden until you file your review"
+                      />
+                    )}
+                  </span>
+                </h2>
                 <p
                   className="text-sm text-[var(--text-muted)]"
                   data-testid="drawer-assessment"

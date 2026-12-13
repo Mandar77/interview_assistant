@@ -195,6 +195,14 @@ class Assessment(BaseModel):
     # generic axes than by an empty scorecard that makes each reviewer
     # invent their own and then compare incomparable numbers.
     scorecard_criteria: Optional[List[str]] = None
+    # Hide the candidate's name from a reviewer until they have filed their
+    # own review of that attempt. The same condition that releases other
+    # people's reviews, deliberately: you form your judgement first, then
+    # you see who it was and what everybody else thought.
+    #
+    # Off by default, so no existing assessment silently changes what its
+    # reviewers see.
+    blind_review: bool = False
     # How long a candidate gets, in minutes. None means "add up the questions",
     # which is what every assessment authored before this field existed does.
     # An author who wants a tighter or looser window sets it explicitly.
