@@ -34,6 +34,7 @@ import {
   type Assessment,
   type OrgInsights,
 } from "../../api/platform";
+import AuditLog from "./AuditLog";
 import AppShell from "../../ui/AppShell";
 import { Button, Card, EmptyState, ErrorState, Select, Skeleton } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
@@ -470,6 +471,14 @@ export default function InsightsPage() {
               )}
             </Card>
           </div>
+
+          {/* Who did what. Lives here rather than on its own page because
+              the question it answers -- "why does this number look like
+              that" -- is the question somebody is already asking when they
+              open this screen. */}
+          <Card className="px-5 py-4">
+            <AuditLog />
+          </Card>
 
           {/* Said once, plainly, rather than left as a hole somebody has to
               notice. Assistant usage is the one signal that cannot be read

@@ -32,6 +32,7 @@ from models.platform_schemas import (
 )
 from models.schemas import DifficultyLevel, InterviewType, QuestionRequest
 from services.assessment_service import question_bank as bank
+from services.comms_service import audit
 from services.assessment_service.starters import (
     get_starter,
     is_starter,
@@ -143,6 +144,11 @@ async def create_assessment(
         created_by=user.id,
     )
     await repo.insert(ASSESSMENTS, assessment.model_dump())
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="assessment.created", target_type="assessment", target_id=assessment.id,
+        detail={"title": assessment.title},
+    )
     return assessment
 
 
@@ -172,6 +178,23 @@ async def update_assessment(
     updates = {k: v for k, v in req.model_dump(exclude_unset=True).items() if v is not None}
     repo = get_repository()
     updated = await repo.update(ASSESSMENTS, assessment_id, updates)
+
+    # Publishing is logged as its own act, because it is the one edit with a
+    # consequence outside the builder: an unpublished assessment cannot be
+    # assigned to anybody.
+    #
+    # Field NAMES only. An entry carrying the new `sections` would put the
+    # whole question set in the log every time somebody toggled a checkbox.
+    action = (
+        "assessment.published"
+        if updates.get("status") == AssessmentStatus.PUBLISHED.value
+        else "assessment.updated"
+    )
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action=action, target_type="assessment", target_id=assessment_id,
+        detail={"fields": sorted(updates.keys())},
+    )
     return Assessment(**updated)
 
 
@@ -179,8 +202,16 @@ async def update_assessment(
 async def delete_assessment(
     assessment_id: str, user: PublicUser = Depends(get_employer_user)
 ):
-    await _owned_assessment(assessment_id, user)
-    await get_repository().delete(ASSESSMENTS, assessment_id)
+    doc = await _owned_assessment(assessment_id, user)
+    repo = get_repository()
+    await repo.delete(ASSESSMENTS, assessment_id)
+    # The title, because after this the row that held it is gone and an entry
+    # naming only a uuid tells a later reader nothing.
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="assessment.deleted", target_type="assessment", target_id=assessment_id,
+        detail={"title": doc.get("title")},
+    )
     return {"deleted": True, "id": assessment_id}
 
 
@@ -281,6 +312,13 @@ async def assign_assessment(
         )
         await repo.insert(ASSIGNMENTS, assignment.model_dump())
         created.append(assignment)
+    # One entry for the batch, with a count. Twelve entries for one click
+    # would bury everything else in the log, and the act was one act.
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="assessment.assigned", target_type="assessment", target_id=assessment_id,
+        detail={"candidates": len(created)},
+    )
     return created
 
 
@@ -316,7 +354,13 @@ async def save_as_template(
         sections=[AssessmentSection(**s) for s in doc.get("sections", [])],
         permissions=doc.get("permissions", {}),
     )
-    await get_repository().insert(TEMPLATES, template.model_dump())
+    repo = get_repository()
+    await repo.insert(TEMPLATES, template.model_dump())
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="template.saved", target_type="template", target_id=template.id,
+        detail={"name": template.name},
+    )
     return template
 
 
@@ -359,6 +403,11 @@ async def create_from_template(
         created_by=user.id,
     )
     await repo.insert(ASSESSMENTS, assessment.model_dump())
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="assessment.created", target_type="assessment", target_id=assessment.id,
+        detail={"title": assessment.title, "from_template": template_id},
+    )
     return assessment
 
 
@@ -459,7 +508,13 @@ async def save_to_bank(
         evaluation_criteria=req.evaluation_criteria,
         created_by=user.id,
     )
-    await get_repository().insert(BANK, entry.model_dump())
+    repo = get_repository()
+    await repo.insert(BANK, entry.model_dump())
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="bank.saved", target_type="bank_question", target_id=entry.id,
+        detail={"title": entry.title},
+    )
     return entry
 
 
@@ -480,6 +535,11 @@ async def delete_from_bank(
     if not doc or doc.get("org_id") != user.org_id:
         raise HTTPException(status_code=404, detail="Question not found")
     await repo.delete(BANK, question_id)
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="bank.deleted", target_type="bank_question", target_id=question_id,
+        detail={"title": doc.get("title")},
+    )
     return {"deleted": question_id}
 
 

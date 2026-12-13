@@ -490,6 +490,36 @@ export interface ReviewSummary {
   }[];
 }
 
+/**
+ * One line of the org's audit log.
+ *
+ * Identifiers, not contents: an entry names the actor, the action and the
+ * thing acted on. It carries no candidate answers, no email addresses and no
+ * assessment questions — the log outlives the rows a deletion request can
+ * reach.
+ */
+export interface AuditEntry {
+  org_id: string;
+  actor_id: string | null;
+  actor_username: string | null;
+  action: string;
+  /** A readable phrase for the action, or its raw name when unrecognised. */
+  description: string;
+  target_type: string;
+  target_id: string | null;
+  /** Small, bounded, impersonal: a verdict, a count, the names of changed fields. */
+  detail: Record<string, unknown>;
+  at: string;
+}
+
+export interface AuditListing {
+  entries: AuditEntry[];
+  /** The unfiltered total, so a page of 200 of 4,000 can say so. */
+  total: number;
+  /** Actions actually present, so a filter can be built from them. */
+  actions: string[];
+}
+
 export type ProctoringEventType =
   | "tab_switch"
   | "fullscreen_exit"
@@ -700,6 +730,14 @@ export const recruiterApi = {
     api
       .get<OrgInsights>("/recruiter/analytics", {
         params: assessment_id ? { assessment_id } : {},
+      })
+      .then((r) => r.data),
+  audit: (filters: { action?: string; target_id?: string; limit?: number } = {}) =>
+    api
+      .get<AuditListing>("/recruiter/audit", {
+        params: Object.fromEntries(
+          Object.entries(filters).filter(([, v]) => v !== undefined && v !== ""),
+        ),
       })
       .then((r) => r.data),
   candidateDetail: (attempt_id: string) =>

@@ -267,6 +267,15 @@ jobs:
         working-directory: backend
         run: python tests/test_blind_review.py
 
+      # The roadmap listed an audit log among Phase 9's core tables and
+      # nothing was ever written. These assert that a logging failure never
+      # fails the act it describes, that entries carry identifiers and never
+      # contents -- no notes, no email addresses -- and that the endpoint
+      # only reads.
+      - name: Audit log tests
+        working-directory: backend
+        run: python tests/test_audit_log.py
+
   frontend:
     name: Frontend (types + lint + build)
     runs-on: ubuntu-latest

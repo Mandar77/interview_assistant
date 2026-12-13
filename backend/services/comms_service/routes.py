@@ -27,6 +27,7 @@ from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service import similarity as sim
 from services.proctoring_service.suspicion import score_integrity
 from services.proctoring_service.timing import iso, utc_now
+from services.comms_service import audit
 from services.comms_service import benchmark as bench
 from services.comms_service import blinding
 from services.comms_service import insights
@@ -495,6 +496,14 @@ async def record_decision(
     # second write and returned 500 in production while passing locally,
     # because the in-memory repository used to overwrite silently.
     await repo.upsert(DECISIONS, decision)
+    # The one act here with a consequence the candidate feels. A decision row
+    # is singular and replaces the last one, so without this the only record
+    # of a verdict being changed is that it is no longer the old one.
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="decision.recorded", target_type="attempt", target_id=req.attempt_id,
+        detail={"verdict": req.verdict.value, "emailed": bool(req.send_email)},
+    )
 
     email_result = None
     if req.send_email:
@@ -557,6 +566,14 @@ async def record_review(
         "submitted_at": iso(utc_now()),
     }
     await repo.upsert(REVIEWS, review)
+    # The verdict, not the note. A note is somebody's words about a person
+    # and belongs in the review row, which a deletion request can reach; the
+    # log outlives it.
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="review.filed", target_type="attempt", target_id=req.attempt_id,
+        detail={"verdict": req.verdict.value, "rated": len(review["ratings"])},
+    )
 
     reviews = await repo.find(
         REVIEWS, where={"attempt_id": req.attempt_id, "org_id": user.org_id}
@@ -568,6 +585,40 @@ async def record_review(
         **scorecards.visible_to(reviews, user.id),
         "summary": scorecards.summarise(reviews, criteria),
         "criteria": criteria,
+    }
+
+
+@router.get("/audit")
+async def read_audit(
+    action: Optional[str] = None,
+    target_id: Optional[str] = None,
+    limit: int = 200,
+    user: PublicUser = Depends(get_employer_user),
+):
+    """This org's audit log, newest first.
+
+    Read only. There is no endpoint that edits or removes an entry, and there
+    is deliberately none: a log somebody can edit is not a log, it is a
+    document with a suggestive name.
+    """
+    repo = get_repository()
+    entries = await repo.find(audit.COLLECTION, where={"org_id": user.org_id})
+
+    if action:
+        entries = [e for e in entries if e.get("action") == action]
+    if target_id:
+        entries = [e for e in entries if e.get("target_id") == target_id]
+
+    ordered = audit.readable(entries)
+    # The cap is applied AFTER sorting, so a page of 200 is the most recent
+    # 200 rather than whichever 200 the repository handed back first.
+    capped = ordered[: max(1, min(limit, 1000))]
+    return {
+        "entries": capped,
+        # The unfiltered total, so a page showing 200 of 4,000 says so
+        # rather than implying the log is 200 long.
+        "total": len(ordered),
+        "actions": sorted({str(e.get("action")) for e in ordered if e.get("action")}),
     }
 
 
@@ -592,6 +643,15 @@ async def send_invite(
         link = f"{settings.app_base_url}/workspace?assignment={req.assignment_id}"
     subject, body = invite_email(req.candidate_name, assessment.get("title", "Assessment"), link)
     result = send_email(req.candidate_email, subject, body)
+    # The assessment, not the address. An email address is the single most
+    # personal thing this route touches, the log outlives the rows a deletion
+    # request can reach, and `data_rights.py` already set the rule: an audit
+    # line must not reintroduce an identifier a deletion would remove.
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="invite.sent", target_type="assessment", target_id=req.assessment_id,
+        detail={"delivered": str((result or {}).get("status", "unknown"))},
+    )
     return {"email": result, "link": link}
 
 
