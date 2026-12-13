@@ -249,6 +249,47 @@ class AssessmentTemplate(BaseModel):
     built_in: bool = False
 
 
+class BankQuestion(BaseModel):
+    """A question in the org's reusable library.
+
+    A superset of AssessmentQuestion rather than a wrapper around one: the
+    extra fields -- title, tags, difficulty -- are how an author FINDS a
+    question, not part of what a candidate is asked, and they are dropped
+    when one is copied into an assessment.
+    """
+
+    id: str = Field(default_factory=_uuid)
+    org_id: str
+    #: A short name for the list. The prompt is what a candidate reads; this
+    #: is what an author scans twenty of.
+    title: str
+    #: What the author said, never inferred. None when nobody said anything:
+    #: a label guessed from prompt length is a confident claim over no
+    #: evidence, and a difficulty filter is only useful if the labels mean
+    #: something.
+    difficulty: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
+
+    type: QuestionType
+    prompt: str
+    options: Optional[List[MCQOption]] = None
+    starter_code: Optional[Dict[str, str]] = None
+    test_cases: Optional[List[dict]] = None
+    expected_duration_mins: int = 20
+    scoring_mode: ScoringMode = ScoringMode.MANUAL
+    max_score: float = 10.0
+    skill_tags: List[str] = Field(default_factory=list)
+    evaluation_criteria: List[str] = Field(default_factory=list)
+
+    created_by: Optional[str] = None
+    created_at: str = Field(default_factory=_now)
+    #: True for the built-ins defined in
+    #: services/assessment_service/question_bank.py. They live in code rather
+    #: than in each org's rows, so they cannot be edited or deleted -- which
+    #: is the one thing a client needs to know about them.
+    built_in: bool = False
+
+
 # =============================================================================
 # Phase 11 - Candidate Attempts & Proctoring
 # =============================================================================

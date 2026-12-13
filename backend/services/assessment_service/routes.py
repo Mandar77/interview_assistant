@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from typing import List, Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -19,6 +20,7 @@ from pydantic import BaseModel
 from db import get_repository
 from models.platform_schemas import (
     Assessment,
+    BankQuestion,
     AssessmentAssignment,
     AssessmentQuestion,
     AssessmentSection,
@@ -29,6 +31,7 @@ from models.platform_schemas import (
     ScoringMode,
 )
 from models.schemas import DifficultyLevel, InterviewType, QuestionRequest
+from services.assessment_service import question_bank as bank
 from services.assessment_service.starters import (
     get_starter,
     is_starter,
@@ -43,6 +46,7 @@ router = APIRouter()
 ASSESSMENTS = "assessments"
 ASSIGNMENTS = "assignments"
 TEMPLATES = "assessment_templates"
+BANK = "question_bank"
 USERS = "users"
 
 
@@ -356,6 +360,162 @@ async def create_from_template(
     )
     await repo.insert(ASSESSMENTS, assessment.model_dump())
     return assessment
+
+
+# =============================================================================
+# Question bank
+# =============================================================================
+
+class SaveToBankRequest(BaseModel):
+    """Put a question into the library, from the builder or from scratch."""
+
+    title: str
+    type: QuestionType
+    prompt: str
+    difficulty: Optional[str] = None
+    tags: List[str] = []
+    options: Optional[List[dict]] = None
+    starter_code: Optional[dict] = None
+    test_cases: Optional[List[dict]] = None
+    expected_duration_mins: int = 20
+    scoring_mode: ScoringMode = ScoringMode.MANUAL
+    max_score: float = 10.0
+    skill_tags: List[str] = []
+    evaluation_criteria: List[str] = []
+
+
+class AddFromBankRequest(BaseModel):
+    """Copy a bank question into an assessment."""
+
+    question_id: str
+    #: Which section to add it to. A new one is created when absent, which is
+    #: what an empty assessment needs and what an author adding their first
+    #: question from the bank almost always means.
+    section_id: Optional[str] = None
+    section_title: str = "Questions"
+
+
+@router.get("/bank/list")
+async def list_bank(
+    q: Optional[str] = None,
+    tags: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    type: Optional[str] = None,
+    user: PublicUser = Depends(get_employer_user),
+):
+    """The built-in questions, then this org's own, filtered.
+
+    Built-ins come first and always exist, for the reason the starter
+    templates do: a library that starts empty is one nobody opens twice.
+    """
+    repo = get_repository()
+    saved = await repo.find(BANK, where={"org_id": user.org_id}, order_by="created_at")
+    entries = bank.builtins_for(user.org_id) + list(saved)
+
+    filtered = [
+        e
+        for e in entries
+        if bank.matches(
+            e,
+            query=q or "",
+            tags=[t for t in (tags or "").split(",") if t.strip()],
+            difficulty=bank.clean_difficulty(difficulty),
+            qtype=type or None,
+        )
+    ]
+    return {
+        "questions": filtered,
+        # Every tag in the WHOLE bank, not just the filtered slice: a tag
+        # list that shrinks as you filter cannot be used to widen a search
+        # that has gone too narrow.
+        "tags": bank.all_tags(entries),
+        "total": len(entries),
+    }
+
+
+@router.post("/bank", response_model=BankQuestion)
+async def save_to_bank(
+    req: SaveToBankRequest, user: PublicUser = Depends(get_employer_user)
+):
+    """Save a question into this org's library."""
+    title = (req.title or "").strip()[: bank.MAX_TITLE_CHARS]
+    if not title:
+        raise HTTPException(status_code=400, detail="A bank question needs a title")
+
+    entry = BankQuestion(
+        org_id=user.org_id,
+        title=title,
+        difficulty=bank.clean_difficulty(req.difficulty),
+        tags=bank.clean_tags(req.tags),
+        type=req.type,
+        prompt=req.prompt,
+        options=req.options,
+        starter_code=req.starter_code,
+        test_cases=req.test_cases,
+        expected_duration_mins=req.expected_duration_mins,
+        scoring_mode=req.scoring_mode,
+        max_score=req.max_score,
+        skill_tags=req.skill_tags,
+        evaluation_criteria=req.evaluation_criteria,
+        created_by=user.id,
+    )
+    await get_repository().insert(BANK, entry.model_dump())
+    return entry
+
+
+@router.delete("/bank/{question_id}")
+async def delete_from_bank(
+    question_id: str, user: PublicUser = Depends(get_employer_user)
+):
+    """Remove one of this org's own questions from the library."""
+    if bank.is_builtin(question_id):
+        # Built-ins are not rows, so there is nothing to delete -- and an
+        # org that could delete one would see a different library from
+        # every other org for no reason it chose.
+        raise HTTPException(
+            status_code=400, detail="Built-in questions cannot be deleted"
+        )
+    repo = get_repository()
+    doc = await repo.get(BANK, question_id)
+    if not doc or doc.get("org_id") != user.org_id:
+        raise HTTPException(status_code=404, detail="Question not found")
+    await repo.delete(BANK, question_id)
+    return {"deleted": question_id}
+
+
+@router.post("/{assessment_id}/add-from-bank", response_model=Assessment)
+async def add_from_bank(
+    assessment_id: str,
+    req: AddFromBankRequest,
+    user: PublicUser = Depends(get_employer_user),
+):
+    """Copy a bank question into an assessment.
+
+    A copy with a fresh id, deliberately. Editing the bank entry afterwards
+    does not reach back into assessments already built from it, and an
+    assessment already sent to candidates must not change underneath them
+    because somebody tidied up the library.
+    """
+    doc = await _owned_assessment(assessment_id, user)
+    repo = get_repository()
+
+    entry = bank.get_builtin(req.question_id)
+    if entry is None:
+        entry = await repo.get(BANK, req.question_id)
+        if not entry or entry.get("org_id") != user.org_id:
+            raise HTTPException(status_code=404, detail="Question not found")
+
+    question = bank.to_question(entry, question_id=str(uuid4()))
+
+    sections = [dict(s) for s in doc.get("sections", [])]
+    target = next((s for s in sections if s["id"] == req.section_id), None)
+    if target is None:
+        target = {"id": str(uuid4()), "title": req.section_title, "questions": []}
+        sections.append(target)
+    target["questions"] = [*target.get("questions", []), question]
+
+    updated = await repo.update(ASSESSMENTS, assessment_id, {"sections": sections})
+    return Assessment(**updated)
 
 
 @router.get("/health")

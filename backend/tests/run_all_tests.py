@@ -68,6 +68,7 @@ class MasterTestRunner:
             TestSuite("Cohort standing", "test_cohort_benchmark.py", 180),
             TestSuite("Employer analytics", "test_insights.py", 180),
             TestSuite("Scorecards", "test_scorecards.py", 180),
+            TestSuite("Question bank", "test_question_bank.py", 180),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI
