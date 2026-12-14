@@ -19,7 +19,8 @@ import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
 import { cn, getScoreTone, formatScore, getScoreLabel } from "../lib/utils";
 import { useAuth } from "../auth/AuthContext";
-import { getSessions, type StoredSession } from "../lib/sessionHistory";
+import { type StoredSession } from "../lib/sessionHistory";
+import { loadSessions } from "../lib/practiceHistory";
 
 /** The axis a session verdict tracks. Correctness, never a blend. */
 const CRITICAL_ENGINE = "technical";
@@ -128,47 +129,57 @@ export default function AnalyticsDashboard() {
       total_sessions: 0, technical_avg: null, technical_trend: 0, recent_sessions: [],
       engine_breakdown: {}, improvement_areas: [],
     };
-    try {
-      // Per-user history (sanitized by the store). Anonymous users see nothing
-      // here — progress is a signed-in feature.
-      const sessions = user ? getSessions(user.id) : [];
-      if (!sessions.length) return setData(empty);
+    let cancelled = false;
+    // The history now comes from the server for a signed-in user, so this
+    // effect is async. `cancelled` stops a slow answer from overwriting a
+    // newer one after the user changed.
+    void (async () => {
+      try {
+        // Per-user history (sanitized by the store). Anonymous users see nothing
+        // here — progress is a signed-in feature.
+        const sessions = user ? await loadSessions(user.id) : [];
+        if (cancelled) return;
+        if (!sessions.length) return setData(empty);
 
-      // Group by engine, skipping sessions where an engine was not assessed so
-      // a missing camera never drags the body-language average down.
-      const totals: Record<string, number[]> = {};
-      sessions.forEach((s) =>
-        Object.entries(s.engine_scores || {}).forEach(([k, v]) => {
-          if (typeof v === "number" && Number.isFinite(v)) (totals[k] ||= []).push(v);
-        })
-      );
-      const breakdown: Record<string, number> = {};
-      Object.entries(totals).forEach(([k, v]) => (breakdown[k] = v.reduce((a, b) => a + b, 0) / v.length));
+        // Group by engine, skipping sessions where an engine was not assessed so
+        // a missing camera never drags the body-language average down.
+        const totals: Record<string, number[]> = {};
+        sessions.forEach((s) =>
+          Object.entries(s.engine_scores || {}).forEach(([k, v]) => {
+            if (typeof v === "number" && Number.isFinite(v)) (totals[k] ||= []).push(v);
+          })
+        );
+        const breakdown: Record<string, number> = {};
+        Object.entries(totals).forEach(([k, v]) => (breakdown[k] = v.reduce((a, b) => a + b, 0) / v.length));
 
-      // Trend follows the critical engine across its last two scored sessions.
-      const technicalSeries = sessions
-        .map((s) => s.engine_scores[CRITICAL_ENGINE])
-        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-      const technicalAvg = technicalSeries.length
-        ? technicalSeries.reduce((a, b) => a + b, 0) / technicalSeries.length
-        : null;
-      const lastTwo = technicalSeries.slice(-2);
-      const trend = lastTwo.length === 2 && lastTwo[0] > 0
-        ? ((lastTwo[1] - lastTwo[0]) / lastTwo[0]) * 100 : 0;
+        // Trend follows the critical engine across its last two scored sessions.
+        const technicalSeries = sessions
+          .map((s) => s.engine_scores[CRITICAL_ENGINE])
+          .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+        const technicalAvg = technicalSeries.length
+          ? technicalSeries.reduce((a, b) => a + b, 0) / technicalSeries.length
+          : null;
+        const lastTwo = technicalSeries.slice(-2);
+        const trend = lastTwo.length === 2 && lastTwo[0] > 0
+          ? ((lastTwo[1] - lastTwo[0]) / lastTwo[0]) * 100 : 0;
 
-      const areas = Object.entries(breakdown)
-        .filter(([, v]) => v < FOCUS_THRESHOLD)
-        .sort((a, b) => a[1] - b[1])
-        .slice(0, 3)
-        .map(([k]) => k);
+        const areas = Object.entries(breakdown)
+          .filter(([, v]) => v < FOCUS_THRESHOLD)
+          .sort((a, b) => a[1] - b[1])
+          .slice(0, 3)
+          .map(([k]) => k);
 
-      setData({
-        total_sessions: sessions.length, technical_avg: technicalAvg, technical_trend: trend,
-        recent_sessions: sessions.slice(-5).reverse(), engine_breakdown: breakdown, improvement_areas: areas,
-      });
-    } catch {
-      setData(empty);
-    }
+        setData({
+          total_sessions: sessions.length, technical_avg: technicalAvg, technical_trend: trend,
+          recent_sessions: sessions.slice(-5).reverse(), engine_breakdown: breakdown, improvement_areas: areas,
+        });
+      } catch {
+        if (!cancelled) setData(empty);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [user, authLoading]);
 
   const hasData = data && data.total_sessions > 0;

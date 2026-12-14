@@ -78,6 +78,7 @@ class MasterTestRunner:
             TestSuite("Data retention", "test_retention.py", 180),
             TestSuite("Settings reachability", "test_settings_reachability.py", 180),
             TestSuite("Object store", "test_object_store.py", 180),
+            TestSuite("Practice history", "test_practice_history.py", 180),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI

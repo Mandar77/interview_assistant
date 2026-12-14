@@ -18,7 +18,8 @@ import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
 import { getScoreLabel, getScoreTone, formatScore } from "../lib/utils";
 import { useAuth } from "../auth/AuthContext";
-import { saveSession, type EngineScores } from "../lib/sessionHistory";
+import { type EngineScores } from "../lib/sessionHistory";
+import { recordSession } from "../lib/practiceHistory";
 
 /** One engine's rating, averaged across the questions that produced it. */
 interface EngineSummary {
@@ -190,7 +191,9 @@ export default function ResultsDashboard() {
           engineScores[e.engine] = e.score;
         });
         // Scope history to the signed-in user (or the anonymous guest bucket).
-        saveSession(user?.id, {
+        // Writes locally first and then to the server, so a failed request
+        // right after an interview cannot lose the result.
+        await recordSession(user?.id, {
           session_id: sessionId,
           date: new Date().toISOString(),
           interview_type: questions?.[0]?.interview_type || "technical",

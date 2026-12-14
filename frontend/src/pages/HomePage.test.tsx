@@ -50,8 +50,13 @@ vi.mock("../auth/AuthContext", () => ({
 }));
 
 let sessionCountValue = 0;
-vi.mock("../lib/sessionHistory", () => ({
-  sessionCount: () => sessionCountValue,
+// The page reads its count through practiceHistory now, which asks the server
+// for a signed-in user and falls back to the browser store. Mocked async,
+// because that is what the page awaits -- a mock that resolved synchronously
+// would hide a missing await.
+vi.mock("../lib/practiceHistory", () => ({
+  countSessions: (userId?: string | null) =>
+    Promise.resolve(userId ? sessionCountValue : 0),
 }));
 
 function config(features: Partial<RuntimeConfig["features"]> = {}): RuntimeConfig {

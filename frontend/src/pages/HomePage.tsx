@@ -21,7 +21,7 @@ import { Button, Textarea } from "../ui";
 import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
 import { useAuth } from "../auth/AuthContext";
-import { sessionCount } from "../lib/sessionHistory";
+import { countSessions } from "../lib/practiceHistory";
 import { getRuntimeConfig, type RuntimeConfig } from "../api/config";
 
 const INTERVIEW_TYPES = [
@@ -102,7 +102,13 @@ export default function HomePage() {
   // Only surface practice history to a logged-in user, scoped to THEIR bucket.
   // Anonymous visitors see no history (and no misleading "welcome back").
   useEffect(() => {
-    setMySessions(user ? sessionCount(user.id) : 0);
+    let cancelled = false;
+    countSessions(user?.id).then((n) => {
+      if (!cancelled) setMySessions(n);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
 
   const getDurationPerQuestion = () =>
