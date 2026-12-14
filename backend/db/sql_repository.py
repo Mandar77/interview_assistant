@@ -95,6 +95,36 @@ class SqlRepository:
         json_body: Any = None,
         extra_headers: Optional[Dict[str, str]] = None,
     ) -> Any:
+        """Issue one PostgREST request.
+
+        CodeQL reports `py/partial-ssrf` (critical) on the `client.request`
+        below, and has done repeatedly -- it re-fires whenever a new caller
+        adds another path from request data to a filter value, which is how
+        PR #58, #65 and #67 each managed to "introduce" the same finding in
+        code none of them touched.
+
+        It is a false positive, and "partial" is the whole of the answer. The
+        scheme, host and path come from `self._base`, built once from
+        SUPABASE_URL in settings and never from a request. Only the query
+        string varies, and every value interpolated into it goes through
+        `quote(..., safe="")` in `_filters()` -- which escapes `/ ? & # :` as
+        well as the obvious characters, so a crafted value cannot break out of
+        its own parameter, let alone retarget the request at another host.
+
+        **Do not add a `# codeql[py/partial-ssrf]` comment here.** GitHub's
+        documentation describes no inline suppression mechanism, and under the
+        standard `codeql-action/analyze` setup such comments are inert: the
+        alert appears anyway and the comment quietly reads as a control that
+        is doing something. Dismissing the alert is the documented route, it
+        applies to every branch, and alert #84 is dismissed as a false
+        positive with this reasoning attached.
+
+        A repo-wide `query-filters: exclude` was considered and rejected. The
+        filter takes a query id with no path qualifier, so it would also
+        switch off partial-SSRF detection in `culture_service/crawler.py`,
+        which fetches URLs a user supplies and is the one place in this
+        codebase where the finding would be real.
+        """
         url = f"{self._base}/{TABLE}"
         if params:
             url += f"?{params}"
