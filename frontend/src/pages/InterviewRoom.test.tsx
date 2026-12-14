@@ -72,20 +72,26 @@ vi.mock("../api/client", async () => {
 // running at the time, not this one.
 // ---------------------------------------------------------------------------
 let serverCodeExecution = false;
+let serverBodyLanguage = true;
+/** When true, getRuntimeConfig never settles -- the page is left with
+ *  whatever it chose before the server answered. */
+let holdConfig = false;
 vi.mock("../api/config", () => ({
   getRuntimeConfig: () =>
-    Promise.resolve({
-      deployment_tier: "fast",
-      providers: { llm: "gemini", stt: "groq", exec: "browser" },
-      features: {
-        code_execution: serverCodeExecution,
-        browser_code_execution: true,
-        oa_questions: true,
-        websocket_streaming: true,
-        body_language: true,
-      },
-      notices: {},
-    }),
+    holdConfig
+      ? new Promise(() => {})
+      : Promise.resolve({
+          deployment_tier: "fast",
+          providers: { llm: "gemini", stt: "groq", exec: "browser" },
+          features: {
+            code_execution: serverCodeExecution,
+            browser_code_execution: true,
+            oa_questions: true,
+            websocket_streaming: true,
+            body_language: serverBodyLanguage,
+          },
+          notices: {},
+        }),
   getDefenceQuestions: () => Promise.resolve({ questions: [], used_fallback: false }),
 }));
 
@@ -117,7 +123,14 @@ vi.mock("../components/AudioRecorder", () => ({
     </div>
   ),
 }));
-vi.mock("../components/CameraPreview", () => ({ default: () => <div data-testid="camera" /> }));
+// Surfaces `enableMediaPipe`, because that prop is the whole point of the
+// body-language switch: it is what decides whether MediaPipe ever looks at
+// the candidate's camera. A mock that swallows props cannot see the bug.
+vi.mock("../components/CameraPreview", () => ({
+  default: ({ enableMediaPipe }: { enableMediaPipe?: boolean }) => (
+    <div data-testid="camera" data-mediapipe={String(enableMediaPipe)} />
+  ),
+}));
 vi.mock("../components/CodeEditor", () => ({ default: () => <div data-testid="editor" /> }));
 vi.mock("../components/TestResults", () => ({ default: () => <div data-testid="test-results" /> }));
 vi.mock("../components/DiagramCanvas", () => ({ default: () => <div data-testid="canvas" /> }));
@@ -170,6 +183,8 @@ beforeEach(() => {
   locationState = CONFIG;
   wsConnected = true;
   serverCodeExecution = false;
+  serverBodyLanguage = true;
+  holdConfig = false;
   vi.spyOn(window, "alert").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -410,5 +425,52 @@ describe("the answer lifecycle", () => {
     expect(wsEndSession).not.toHaveBeenCalled();
     // The Next button is gated again: the new question has no answer yet.
     expect(screen.queryByRole("button", { name: /Next Question/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the body-language switch", () => {
+  /**
+   * ENABLE_BODY_LANGUAGE=false used to change nothing anywhere. /config
+   * reported `body_language: true` from a literal, this page never read the
+   * field, and `enableMediaPipe` was hardcoded true at both render sites, so
+   * MediaPipe kept sampling the camera on a deployment that had switched the
+   * analysis off. These assert the prop, not the pixels, because the prop is
+   * what gates the analysis loop inside CameraPreview.
+   */
+  it("does not analyse the camera when the deployment has it switched off", async () => {
+    serverBodyLanguage = false;
+    render(<InterviewRoom />);
+    await questionHeading();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("camera")).toHaveAttribute("data-mediapipe", "false"),
+    );
+  });
+
+  it("analyses the camera when the deployment has it switched on", async () => {
+    serverBodyLanguage = true;
+    render(<InterviewRoom />);
+    await questionHeading();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("camera")).toHaveAttribute("data-mediapipe", "true"),
+    );
+  });
+
+  it("does not analyse while /config is still in flight", async () => {
+    // The initial state is false on purpose. A page that starts analysing and
+    // stops once the server replies has already taken the frames it was told
+    // not to take, and no later correction gives them back.
+    //
+    // /config is held unanswered here, and the answer it would eventually give
+    // is "on". So "false" below can only come from the initial state, which is
+    // the whole point. An earlier version of this test let the promise resolve
+    // first, and therefore passed whichever default it was given.
+    holdConfig = true;
+    serverBodyLanguage = true;
+    render(<InterviewRoom />);
+
+    const camera = await screen.findByTestId("camera");
+    expect(camera).toHaveAttribute("data-mediapipe", "false");
   });
 });

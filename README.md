@@ -613,8 +613,13 @@ DEBUG=True
 # CORS (for development)
 ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
 
-# Database (optional - currently using file storage)
-DATABASE_URL=postgresql://user:pass@localhost:5432/interview_db
+# Storage. Defaults to on-disk JSON; set these three to use Supabase.
+# There is no direct postgres connection -- the SQL backend talks to
+# Supabase over PostgREST, so the project URL and service key are all
+# it needs. /readyz probes it, so a bad key fails loudly at startup.
+STORAGE_BACKEND=json
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_KEY=your-service-role-key
 ```
 
 ---

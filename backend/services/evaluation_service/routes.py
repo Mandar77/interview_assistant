@@ -133,9 +133,13 @@ class HallucinationCheckResponse(BaseModel):
     unverified_claims: int
     false_claims: int
     uncertain_claims: int
-    hallucination_score: float
+    # None when the check did not run. A disabled check must never report 0.0:
+    # that is the *best* possible score, so it reads as "nothing wrong here"
+    # when the truth is that nobody looked.
+    hallucination_score: Optional[float]
     flagged_claims: List[ClaimVerificationResponse]
     overall_assessment: str
+    assessed: bool = True
 
 
 class QuickEvaluationRequest(BaseModel):
@@ -284,6 +288,24 @@ def check_for_hallucinations(request: HallucinationCheckRequest):
     Extracts factual claims and verifies them against known information.
     Returns verification status for each claim.
     """
+    from config.settings import settings
+
+    if not settings.enable_hallucination_check:
+        return HallucinationCheckResponse(
+            total_claims=0,
+            verified_claims=0,
+            unverified_claims=0,
+            false_claims=0,
+            uncertain_claims=0,
+            hallucination_score=None,
+            flagged_claims=[],
+            overall_assessment=(
+                "Hallucination checking is switched off on this deployment, so "
+                "this answer was not checked."
+            ),
+            assessed=False,
+        )
+
     try:
         result = check_hallucinations(
             response_text=request.response_text,

@@ -451,7 +451,11 @@ async def runtime_config():
             # Practice coding questions are offered either way now.
             "oa_questions": True,
             "websocket_streaming": True,
-            "body_language": True,
+            # Read the real setting. This said True unconditionally while
+            # ENABLE_BODY_LANGUAGE was read by nothing, so an operator who
+            # switched camera analysis off was still told it was running --
+            # and it was.
+            "body_language": settings.enable_body_language,
         },
         "notices": (
             {}
