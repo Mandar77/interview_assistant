@@ -52,6 +52,7 @@ ATTEMPTS = "attempts"
 EVENTS = "proctoring_events"
 DECISIONS = "decisions"
 SLOTS = "interview_slots"
+PRACTICE = "practice_sessions"
 
 # A single interview's event stream is already a few hundred rows. This bounds
 # one response, and the payload says when it was hit rather than quietly
@@ -87,6 +88,9 @@ async def _rows_for_user(user: PublicUser) -> Dict[str, List[Dict[str, Any]]]:
     await collect(ASSIGNMENTS, candidate_user_id=user.id)
     await collect(DECISIONS, candidate_user_id=user.id)
     await collect(SLOTS, candidate_user_id=user.id)
+    # Keyed by user_id rather than candidate_user_id: practice is something
+    # a person does alone, with no employer and no assignment attached.
+    await collect(PRACTICE, user_id=user.id)
 
     # Proctoring events hang off attempts rather than off the user, so they
     # have to be gathered per attempt.
@@ -165,6 +169,13 @@ async def delete_my_account(user: PublicUser = Depends(get_current_user)):
         for row in rows:
             await repo.delete(collection, row["id"])
         deleted[collection] = len(rows)
+
+    # Practice history is the person's own and belongs to nobody else, so it
+    # is deleted outright rather than anonymised.
+    practice = await repo.find(PRACTICE, where={"user_id": user.id})
+    for row in practice:
+        await repo.delete(PRACTICE, row["id"])
+    deleted[PRACTICE] = len(practice)
 
     # Assignments are anonymised rather than deleted: the employer's funnel
     # counts stay correct, and no part of the remaining row identifies anyone.

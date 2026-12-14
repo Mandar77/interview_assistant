@@ -105,9 +105,3 @@ export function sessionCount(userId?: string | null): number {
   return getSessions(userId).length;
 }
 
-/** Scores for one engine across sessions, oldest first, skipping unassessed. */
-export function engineTrend(sessions: StoredSession[], engine: string): number[] {
-  return sessions
-    .map((s) => s.engine_scores[engine])
-    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-}

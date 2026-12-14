@@ -611,6 +611,14 @@ app.include_router(ats_router, prefix="/api/v1/ats", tags=["ATS"])
 from services.scheduler_service.routes import router as scheduler_router
 app.include_router(scheduler_router, prefix="/api/v1/scheduler", tags=["Scheduler"])
 
+# A candidate's own practice history. It used to live only in their browser,
+# which meant clearing site data or picking up a different laptop silently
+# erased all of it -- and made signing in worth almost nothing to a
+# candidate, since an account bought them a history that behaved exactly
+# like not having one.
+from services.practice_service.routes import router as practice_router
+app.include_router(practice_router, prefix="/api/v1/practice", tags=["Practice"])
+
 # In-IDE assistant (beta). Three modes, enforced in code rather than by
 # asking the model nicely, with every turn recorded so a reviewer can see
 # what help was taken. Pairs with the grounded defence grader: permitting an
