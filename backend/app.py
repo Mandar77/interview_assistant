@@ -253,7 +253,8 @@ def liveness():
 #: anybody can pull: hammer /readyz, and this process hammers Supabase. The
 #: cache bounds outbound probes to one per interval however many arrive.
 _PROBE_TTL_SECONDS = 10.0
-_last_probe: tuple[float, bool, str] | None = None
+#: name -> (monotonic time, healthy, detail). One entry per dependency.
+_probe_cache: dict[str, tuple[float, bool, str]] = {}
 
 
 async def _probe_repository(repo) -> tuple[bool, str]:
@@ -266,8 +267,6 @@ async def _probe_repository(repo) -> tuple[bool, str]:
     every single request. `healthcheck()` existed for this and nothing had
     ever called it.
     """
-    global _last_probe
-
     probe = getattr(repo, "healthcheck", None)
     if probe is None:
         # JsonRepository writes to a local disk. If that is broken the
@@ -275,8 +274,9 @@ async def _probe_repository(repo) -> tuple[bool, str]:
         return True, f"ok ({type(repo).__name__})"
 
     now = time.monotonic()
-    if _last_probe is not None and now - _last_probe[0] < _PROBE_TTL_SECONDS:
-        return _last_probe[1], _last_probe[2]
+    cached = _probe_cache.get("repository")
+    if cached is not None and now - cached[0] < _PROBE_TTL_SECONDS:
+        return cached[1], cached[2]
 
     healthy = await probe()
     detail = (
@@ -288,7 +288,51 @@ async def _probe_repository(repo) -> tuple[bool, str]:
             "service_role one, and that backend/db/schema.sql has been run."
         )
     )
-    _last_probe = (now, healthy, detail)
+    _probe_cache["repository"] = (now, healthy, detail)
+    return healthy, detail
+
+
+async def _probe_object_store() -> tuple[bool, str]:
+    """Is the configured object store reachable?
+
+    Reported, never drained on, and the distinction is the point. A missing
+    bucket or a wrong key is our own misconfiguration: it will not fix itself,
+    so failing readiness on it would take every instance out of rotation and
+    turn "cannot store a recording" into "cannot interview at all". The LLM is
+    left unprobed for the mirror-image reason. What readiness owes the operator
+    here is a clear answer in `checks`, not a 503.
+    """
+    now = time.monotonic()
+    cached = _probe_cache.get("object_store")
+    if cached is not None and now - cached[0] < _PROBE_TTL_SECONDS:
+        return cached[1], cached[2]
+
+    try:
+        from db.object_store import build_from_settings
+
+        store = build_from_settings()
+        healthy = await store.healthcheck()
+        name = type(store).__name__
+        detail = (
+            f"ok ({name})"
+            if healthy
+            else (
+                f"error: {name} is configured but did not answer. Check that "
+                f"the bucket {settings.object_store_bucket!r} exists and that "
+                "SUPABASE_KEY is the service_role key. Not draining: storage "
+                "being down does not stop an interview."
+            )
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("object store probe failed")
+        healthy = False
+        detail = (
+            f"error: {type(exc).__name__}: {redact(str(exc))}"
+            if isinstance(exc, _SAFE_TO_SURFACE)
+            else f"error: {type(exc).__name__} (details in the server log)"
+        )
+
+    _probe_cache["object_store"] = (now, healthy, detail)
     return healthy, detail
 
 
@@ -338,6 +382,9 @@ async def readiness(response: Response):
     # the app degrades rather than fails when it is unavailable -- question
     # generation falls back. Draining an instance because someone else is
     # rate-limiting us would turn their problem into our outage.
+    # Reported but not fatal -- see _probe_object_store.
+    _, checks["object_store"] = await _probe_object_store()
+
     checks["llm_provider"] = f"{settings.llm_provider} (not probed by design)"
 
     if not ok:
