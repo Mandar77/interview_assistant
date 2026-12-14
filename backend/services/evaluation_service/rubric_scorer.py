@@ -976,7 +976,20 @@ answer."""
         behaviour handed out a neutral 3.0/5 for an absent camera, which quietly
         propped up the combined score.
         """
+        from config.settings import settings
+
         meta = self.engines["body_language"]
+
+        # Switched off means "not assessed", never a score. An engine that is
+        # disabled but still returns a number feeds the combined score exactly
+        # as a real measurement would, which is the failure this class of flag
+        # exists to prevent.
+        if not settings.enable_body_language:
+            return self._unassessed(
+                "body_language",
+                meta,
+                "Body language analysis is switched off on this deployment.",
+            )
 
         if not body_metrics:
             return self._unassessed(

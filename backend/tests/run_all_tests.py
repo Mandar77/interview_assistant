@@ -76,6 +76,7 @@ class MasterTestRunner:
             TestSuite("Rate limiting", "test_rate_limit.py", 120),
             TestSuite("Readiness probe", "test_readiness.py", 180),
             TestSuite("Data retention", "test_retention.py", 180),
+            TestSuite("Settings reachability", "test_settings_reachability.py", 180),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI

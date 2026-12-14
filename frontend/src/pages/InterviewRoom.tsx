@@ -91,6 +91,10 @@ export default function InterviewRoom() {
   // otherwise Python runs in the candidate's browser and nothing an employer
   // sees may rest on the result.
   const [serverExecution, setServerExecution] = useState(false);
+  // Starts false deliberately. A slow or unreachable /config must not mean
+  // "analyse the candidate's camera by default" -- that is the one direction
+  // of this switch that cannot be taken back once it has happened.
+  const [bodyLanguageEnabled, setBodyLanguageEnabled] = useState(false);
   const [codeEvaluation, setCodeEvaluation] = useState<any>(null);
   const codeHistoryRef = useRef<Map<number, { code: string; language: string; evaluation: any }[]>>(new Map());
 
@@ -218,11 +222,16 @@ export default function InterviewRoom() {
     setStatementCollapsed(false);
   }, [currentQuestion?.id]);
 
-  // Which engine will run the code here.
+  // Which engine will run the code here, and whether this deployment analyses
+  // the camera at all. body_language was hardcoded true in /config while the
+  // setting behind it was read by nothing, so the switch was dead end to end:
+  // the server said on, the page never asked, and MediaPipe ran regardless.
   useEffect(() => {
     let cancelled = false;
     getRuntimeConfig().then((cfg) => {
-      if (!cancelled) setServerExecution(Boolean(cfg.features.code_execution));
+      if (cancelled) return;
+      setServerExecution(Boolean(cfg.features.code_execution));
+      setBodyLanguageEnabled(Boolean(cfg.features.body_language));
     });
     return () => {
       cancelled = true;
@@ -741,7 +750,7 @@ export default function InterviewRoom() {
                 <CameraPreview 
                   isRecording={isRecording}
                   onMetricsUpdate={handleMetricsUpdate}
-                  enableMediaPipe={true}
+                  enableMediaPipe={bodyLanguageEnabled}
                 />
 
                 <ScreenCaptureManager
@@ -811,7 +820,7 @@ export default function InterviewRoom() {
                 <CameraPreview 
                   isRecording={isRecording}
                   onMetricsUpdate={handleMetricsUpdate}
-                  enableMediaPipe={true}
+                  enableMediaPipe={bodyLanguageEnabled}
                 />
 
                 {SHOW_LIVE_METRICS && currentMetrics && isRecording && (

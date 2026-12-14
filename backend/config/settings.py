@@ -24,7 +24,11 @@ class Settings(BaseSettings):
     api_port: int = 8000
     
     # Database
-    database_url: str = "postgresql://localhost:5432/interview_assistant"
+    #
+    # There is no direct postgres connection anywhere in this codebase. The SQL
+    # backend talks to Supabase over PostgREST (db/sql_repository.py), so the two
+    # fields below are the entire connection story. A localhost DSN sat here for
+    # a long time under a name that implied otherwise, and nothing ever read it.
     supabase_url: Optional[str] = None
     supabase_key: Optional[str] = None
     
@@ -42,12 +46,11 @@ class Settings(BaseSettings):
     whisper_model_size: str = "base"  # tiny, base, small, medium, large
     whisper_device: str = "cpu"  # cpu or cuda
     
-    # AWS
-    aws_region: str = "us-east-1"
-    aws_access_key_id: Optional[str] = None
-    aws_secret_access_key: Optional[str] = None
-    s3_bucket_name: str = "interview-assistant-artifacts"
-    
+    # No object storage. Nothing here is persisted to a bucket: audio uploads are
+    # validated, transcribed and dropped (utils/uploads.py). Four AWS settings
+    # lived here -- region, key, secret and bucket name -- read by nothing, for
+    # an account that is closed. They made the tree look half-wired for S3.
+
     # ✅ NEW: Judge0 Configuration
     judge0_api_key: str = Field(default="", description="Judge0 RapidAPI key for hosted service")
     judge0_use_hosted: bool = Field(default=True, description="Use hosted Judge0 API vs local Docker")
@@ -57,9 +60,20 @@ class Settings(BaseSettings):
     hf_token: str = Field(default="", description="Hugging Face API token for Vision-LLM", env="HF_TOKEN")
         
     # Feature Flags
+    #
+    # Each flag below is read where the capability it governs is used, and
+    # tests/test_settings_reachability.py fails if that stops being true. Both
+    # were read nowhere at all: setting ENABLE_BODY_LANGUAGE=false left the
+    # camera analysis running, still sampling the candidate and still feeding
+    # their score. A switch that reports success and changes nothing is worse
+    # than no switch, because someone relies on it.
+    #
+    # Code execution is deliberately not a flag here. `exec_provider` is its real
+    # gate (code_execution_service/executor.py); a second switch sat beside it
+    # defaulting to True and read by nothing, which is how the wrong one gets
+    # reached for.
     enable_hallucination_check: bool = True
     enable_body_language: bool = True
-    enable_code_execution: bool = True
 
     # ✅ Platform (Phase 9+) - auth & multi-tenancy
     storage_backend: str = Field(default="json", description="Platform storage: json | sql")
