@@ -32,6 +32,7 @@ from models.platform_schemas import (
 )
 from services.auth_service.dependencies import get_current_user
 from services.evaluation_service.rubric_scorer import evaluate_response
+from db import retention
 from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service.ownership import owned_attempt as _owned_attempt
 from services.proctoring_service.expiry import (
@@ -59,6 +60,14 @@ ASSESSMENTS = "assessments"
 ASSIGNMENTS = "assignments"
 ATTEMPTS = "attempts"
 EVENTS = "proctoring_events"
+# Read only by the retention sweep below, which has to delete what hangs off
+# an attempt along with it. Declared here rather than imported from the
+# services that own them, so this module does not depend on comms or assist.
+DECISIONS = "decisions"
+REVIEWS = "reviews"
+INTERACTIONS = "ai_interactions"
+AUDIT_LOG = "audit_log"
+ORG_INVITES = "org_invites"
 
 
 # =============================================================================
@@ -690,6 +699,132 @@ async def skip_defence(
 # =============================================================================
 # Maintenance
 # =============================================================================
+
+def _policy() -> retention.Policy:
+    return retention.Policy(
+        attempts_days=settings.retention_attempts_days,
+        audit_days=settings.retention_audit_days,
+        invites_days=settings.retention_invites_days,
+        undecided_grace_days=settings.retention_undecided_grace_days,
+    )
+
+
+def _require_cron(x_cron_secret: str) -> None:
+    """Shared by both sweeps: fail closed, compare in constant time."""
+    configured = settings.cron_secret
+    if not configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Maintenance endpoints are disabled: CRON_SECRET is not set.",
+        )
+    if not _secrets.compare_digest(x_cron_secret or "", configured):
+        raise HTTPException(status_code=401, detail="Bad cron secret")
+
+
+@router.post("/internal/cron/retention")
+async def enforce_retention(
+    dry_run: bool = True,
+    limit: int = retention.DEFAULT_BATCH,
+    x_cron_secret: str = Header(default=""),
+):
+    """Delete records whose retention window has passed.
+
+    **Dry run by default.** Deleting is irreversible and this is reachable by
+    a cron somebody configured once months ago, so the destructive path has
+    to be asked for in words: `?dry_run=false`.
+
+    Does nothing at all unless a window is configured. An unset window means
+    keep for ever, which is how every deployment behaves until somebody
+    decides otherwise -- see db/retention.py for why there is no default.
+
+    Only relevant since Supabase: before that, Render's disk was ephemeral
+    and the platform forgot everything on each redeploy.
+    """
+    _require_cron(x_cron_secret)
+
+    policy = _policy()
+    repo = get_repository()
+    batch = retention.clamp_batch(limit)
+
+    if not policy.configured:
+        return {
+            "status": "not_configured",
+            "policy": policy.to_dict(),
+            "detail": (
+                "No retention window is set, so nothing ages out. Set "
+                "RETENTION_ATTEMPTS_DAYS, RETENTION_AUDIT_DAYS or "
+                "RETENTION_INVITES_DAYS to enable it."
+            ),
+        }
+
+    verdicts: list[retention.Verdict] = []
+
+    # --- attempts, with everything keyed to them ---------------------------
+    if policy.window_for("attempts"):
+        for attempt in await repo.find(ATTEMPTS):
+            attempt_id = attempt.get("id")
+            decision = await repo.get(DECISIONS, attempt_id) if attempt_id else None
+            decided = bool(
+                (decision or {}).get("verdict")
+                and (decision or {}).get("verdict") != "pending"
+            )
+            verdict = retention.plan_attempt(
+                attempt, policy=policy, decided=decided, now=utc_now()
+            )
+            if verdict.delete:
+                # Enumerated BEFORE anything is removed, so a dry run reports
+                # the true blast radius rather than the parent alone.
+                for collection in (EVENTS, INTERACTIONS, REVIEWS):
+                    for row in await repo.find(collection, where={"attempt_id": attempt_id}):
+                        verdict.dependents.append({"collection": collection, "id": row["id"]})
+                if decision:
+                    verdict.dependents.append({"collection": DECISIONS, "id": decision["id"]})
+            verdicts.append(verdict)
+
+    # --- rows that age from their own timestamp ----------------------------
+    for collection in (AUDIT_LOG, ORG_INVITES):
+        if not policy.window_for(collection):
+            continue
+        for row in await repo.find(collection):
+            verdicts.append(
+                retention.plan_row(collection, row, policy=policy, now=utc_now())
+            )
+
+    due = [v for v in verdicts if v.delete][:batch]
+    deleted = {"rows": 0, "dependents": 0}
+    failures: list[dict] = []
+
+    if not dry_run:
+        for verdict in due:
+            try:
+                # Dependents first: a parent removed before its children
+                # leaves rows keyed to an id that no longer resolves, which
+                # nobody can reach, export or ever delete.
+                for dependent in verdict.dependents:
+                    await repo.delete(dependent["collection"], dependent["id"])
+                    deleted["dependents"] += 1
+                await repo.delete(verdict.collection, verdict.id)
+                deleted["rows"] += 1
+            except Exception as exc:  # noqa: BLE001
+                # One bad row must not strand the rest. The next run retries
+                # it, and the report says it was left behind.
+                logger.exception("retention: could not delete %s", verdict.collection)
+                failures.append({"collection": verdict.collection,
+                                 "error": type(exc).__name__})
+
+    return {
+        "status": "dry_run" if dry_run else "swept",
+        "policy": policy.to_dict(),
+        "summary": retention.summarise(verdicts),
+        "batch": batch,
+        "selected": [v.to_dict() for v in due],
+        "deleted": deleted,
+        "failures": failures,
+        # Due BEYOND this batch, so an operator knows whether to run again
+        # rather than assuming one call finished the job.
+        "remaining": max(0, len([v for v in verdicts if v.delete]) - len(due)),
+    }
+
 
 @router.post("/internal/cron/expire")
 async def expire_abandoned_attempts(
