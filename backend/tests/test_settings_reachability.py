@@ -103,7 +103,12 @@ def reader_sources() -> dict:
     """
     try:
         listed = subprocess.run(
-            ["git", "ls-files", "*.py"],
+            # --others --exclude-standard adds files that exist but are not
+            # committed yet, minus anything gitignored. Without it a brand-new
+            # module does not count as a reader, so wiring a setting in the
+            # same commit that adds it reports the setting as dead -- which it
+            # did, the first time this suite met db/object_store.py.
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.py"],
             cwd=os.path.dirname(BACKEND),
             capture_output=True, text=True, check=True,
         ).stdout.split()

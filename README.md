@@ -620,6 +620,16 @@ ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
 STORAGE_BACKEND=json
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_KEY=your-service-role-key
+
+# Object storage (files, not rows). Defaults to a local directory.
+# Supabase Storage reuses the two variables above, so switching this on needs
+# no new account and no card -- which is why it is not Cloudflare R2.
+# The bucket must already exist; Supabase will not create it for you.
+# Verify before switching over:
+#   SUPABASE_URL=... SUPABASE_KEY=... OBJECT_STORE_BUCKET=... #       python db/preflight_storage.py
+OBJECT_STORE_BACKEND=local
+OBJECT_STORE_BUCKET=interview-artifacts
+OBJECT_STORE_DIR=data/objects
 ```
 
 ---

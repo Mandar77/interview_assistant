@@ -46,10 +46,29 @@ class Settings(BaseSettings):
     whisper_model_size: str = "base"  # tiny, base, small, medium, large
     whisper_device: str = "cpu"  # cpu or cuda
     
-    # No object storage. Nothing here is persisted to a bucket: audio uploads are
-    # validated, transcribed and dropped (utils/uploads.py). Four AWS settings
-    # lived here -- region, key, secret and bucket name -- read by nothing, for
-    # an account that is closed. They made the tree look half-wired for S3.
+    # Object storage (db/object_store.py).
+    #
+    # Four AWS settings used to sit here -- region, key, secret, bucket name --
+    # read by nothing, for an account that is closed, which made the tree look
+    # half-wired for S3 when there was no storage layer at all. These three are
+    # read by build_from_settings(), and tests/test_settings_reachability.py
+    # fails if that stops being true.
+    #
+    # Supabase rather than R2: the no-card constraint. Cloudflare's docs never
+    # say whether R2's free tier needs a card, but enabling it is a documented
+    # checkout flow and their billing docs say a payment method is required to
+    # purchase products. Supabase Storage is the same project and key as the
+    # database above, so it needs no new account and no checkout at all.
+    object_store_backend: str = Field(
+        default="local", description="Object storage: local | supabase"
+    )
+    object_store_bucket: str = Field(
+        default="interview-artifacts",
+        description="Supabase Storage bucket; must already exist",
+    )
+    object_store_dir: str = Field(
+        default="data/objects", description="Where OBJECT_STORE_BACKEND=local writes"
+    )
 
     # ✅ NEW: Judge0 Configuration
     judge0_api_key: str = Field(default="", description="Judge0 RapidAPI key for hosted service")

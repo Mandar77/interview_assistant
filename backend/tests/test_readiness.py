@@ -83,7 +83,7 @@ class FakeJson:
 
 def readyz(repo):
     """Call /readyz with this repository, on a clean probe cache."""
-    app_module._last_probe = None
+    app_module._probe_cache.clear()
     original = app_module.get_repository
     app_module.get_repository = lambda: repo
     try:
@@ -234,7 +234,7 @@ def test_a_database_that_answers_is_ready():
 
 def test_the_probe_actually_happens():
     repo = FakeSql(healthy=True)
-    app_module._last_probe = None
+    app_module._probe_cache.clear()
     original = app_module.get_repository
     app_module.get_repository = lambda: repo
     try:
@@ -248,7 +248,7 @@ def test_the_probe_actually_happens():
 
 def test_the_probe_is_cached():
     repo = FakeSql(healthy=True)
-    app_module._last_probe = None
+    app_module._probe_cache.clear()
     original = app_module.get_repository
     app_module.get_repository = lambda: repo
     try:
