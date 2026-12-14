@@ -92,6 +92,41 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("CRON_SECRET",),
         description="Shared secret the external cron presents to /internal/cron/*.",
     )
+    # How long each class of record is kept, in days. UNSET MEANS FOR EVER.
+    #
+    # There is deliberately no default. A default would decide somebody's
+    # retention policy for them, and they would find out by losing an
+    # employer's hiring record -- which is a far worse outcome than keeping
+    # data longer than strictly needed. A deployment that sets none of these
+    # behaves exactly as it did before retention existed.
+    #
+    # Only relevant since Supabase was switched on: before that, Render's
+    # disk was ephemeral and the platform forgot everything on each redeploy.
+    retention_attempts_days: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices("RETENTION_ATTEMPTS_DAYS",),
+        description="Days to keep a DECIDED attempt and its events after submission.",
+    )
+    retention_audit_days: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices("RETENTION_AUDIT_DAYS",),
+        description="Days to keep audit log entries.",
+    )
+    retention_invites_days: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices("RETENTION_INVITES_DAYS",),
+        description="Days to keep organisation invites, spent or otherwise.",
+    )
+    # An attempt nobody has decided on is still somebody's open work, so it
+    # outlives the ordinary window. Has a default because it only ever makes
+    # retention SAFER: with no attempts window set, nothing is deleted
+    # regardless of what this says.
+    retention_undecided_grace_days: int = Field(
+        default=180,
+        validation_alias=AliasChoices("RETENTION_UNDECIDED_GRACE_DAYS",),
+        description="Minimum days an undecided attempt is kept, whatever the window.",
+    )
+
     # Optional error tracking. Unset means Sentry is never imported and
     # nothing is sent -- see utils/error_tracking.py.
     sentry_dsn: str = Field(

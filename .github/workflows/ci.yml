@@ -98,6 +98,16 @@ jobs:
         working-directory: backend
         run: python tests/test_readiness.py
 
+      # Supabase went live on 13 Dec 2026, so platform data stopped being
+      # ephemeral and started being permanent. These assert the refusals:
+      # nothing ages out unless a window is configured, an undecided attempt
+      # is held by a longer grace window, and a deleted attempt takes its
+      # events, assistant turns, reviews and decision with it rather than
+      # leaving rows keyed to an id that resolves to nothing.
+      - name: Data retention tests
+        working-directory: backend
+        run: python tests/test_retention.py
+
       # The redirect cases are the point: validating only the submitted URL
       # and then following redirects automatically is the common half-fix.
       - name: SSRF guard tests
