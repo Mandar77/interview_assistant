@@ -76,8 +76,18 @@ def safe_key(key: str) -> str:
     """
     if not key or not isinstance(key, str):
         raise ValueError("object key must be a non-empty string")
-    if "\\" in key or "\x00" in key:
-        raise ValueError("object key may not contain backslashes or NUL")
+    # A colon matters on Windows and nowhere else, which is exactly why it is
+    # easy to miss. posixpath.normpath knows nothing about drive letters, so
+    # "C:/evil" survives normalisation unchanged -- and pathlib treats it as
+    # absolute, so root / "C:/evil" DISCARDS the root and yields C:/evil.
+    # The containment check in LocalObjectStore._path catches that, but a key
+    # that can reach it at all means the guarantee here is platform-dependent.
+    # Object keys have no business containing a colon, so refuse it outright
+    # and keep the rule the same on every OS.
+    if "\\" in key or "\x00" in key or ":" in key:
+        raise ValueError(
+            "object key may not contain backslashes, colons or NUL"
+        )
     # normpath does the work: it resolves every '.' and '..' it can, so a key
     # that still begins with '..' or '/' afterwards is one that climbs above the
     # bucket root, and '.' is the empty key by another name.

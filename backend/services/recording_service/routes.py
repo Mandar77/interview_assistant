@@ -64,7 +64,7 @@ from db.object_store import ObjectNotFound, build_from_settings
 from models.platform_schemas import PublicUser
 from services.auth_service.dependencies import get_current_user
 from services.proctoring_service.ownership import owned_attempt
-from utils.uploads import read_audio_upload, safe_filename
+from utils.uploads import read_audio_upload
 
 logger = logging.getLogger(__name__)
 
@@ -194,10 +194,15 @@ async def upload_answer_recording(
     repo = get_repository()
     await repo.upsert(COLLECTION, row)
 
+    # Server-generated values only. safe_filename() strips the characters that
+    # forge a log line, but this repository already carries two dozen
+    # py/log-injection alerts and the decision taken on PR #58 was to stop
+    # logging client-supplied values rather than add another one that has to be
+    # argued about. The filename tells an operator nothing the attempt id and
+    # byte count do not.
     logger.info(
         "answer recording stored",
-        extra={"attempt_id": attempt_id, "bytes": len(data),
-               "upload_name": safe_filename(audio.filename)},
+        extra={"attempt_id": attempt_id, "bytes": len(data), "format": extension},
     )
     return _public(row)
 
