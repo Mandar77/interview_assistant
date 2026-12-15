@@ -72,6 +72,17 @@ class UnsafeUrl(ValueError):
     """The URL is not safe to fetch. The message is shown to the caller."""
 
 
+class UnsafeClient(RuntimeError):
+    """The HTTP client is configured in a way that defeats this guard.
+
+    Deliberately NOT a subclass of UnsafeUrl. That one means "you asked for a
+    URL you may not have" and its message is shown to whoever asked; this one
+    means a programmer wired the client wrongly, and showing it to an end user
+    would be both useless to them and a hint about internals. It should reach
+    a log and a 500, loudly, and be fixed.
+    """
+
+
 def _ip_is_public(ip: ipaddress._BaseAddress) -> bool:
     """Reject every address that is not globally routable.
 
@@ -81,6 +92,14 @@ def _ip_is_public(ip: ipaddress._BaseAddress) -> bool:
     """
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         # ::ffff:127.0.0.1 is loopback wearing a v6 costume.
+        #
+        # Deleting these two lines does NOT fail the test suite, and that is
+        # not a reason to delete them. On the interpreter this runs on,
+        # IPv6Address.is_global already unwraps ipv4-mapped addresses, so the
+        # outcome is the same either way -- but it has not always, and the
+        # definitions of is_global/is_private were changed by the fix for
+        # CVE-2024-4032. Doing it explicitly means the guarantee here does not
+        # depend on which patch release of Python is installed.
         ip = ip.ipv4_mapped
     return bool(ip.is_global)
 
@@ -98,7 +117,17 @@ def assert_safe_url(url: str) -> None:
     if not host:
         raise UnsafeUrl("The URL has no hostname.")
 
-    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    # `.port` raises a bare ValueError when the port is out of range or not a
+    # number. UnsafeUrl subclasses ValueError, so a caller writing
+    # `except UnsafeUrl` does NOT catch that -- culture_service/routes.py turns
+    # a rejected URL into a 400 and would have turned `http://h:99999/` into a
+    # 500. A malformed URL is a refusal, not a crash.
+    try:
+        explicit_port = parsed.port
+    except ValueError as exc:
+        raise UnsafeUrl("The URL has an invalid port.") from exc
+
+    port = explicit_port or (443 if parsed.scheme.lower() == "https" else 80)
     if port in BLOCKED_PORTS:
         raise UnsafeUrl(f"Port {port} is not a web port and cannot be fetched.")
 
@@ -144,6 +173,20 @@ def safe_get(
     be configured with ``follow_redirects=False``; automatic redirects are the
     whole hole this function exists to close.
     """
+    # The docstring has always said the client must not follow redirects. That
+    # was a comment, and the one caller honours it -- but nothing checked, and
+    # getting it wrong fails SILENTLY in the worst possible direction: httpx
+    # follows the 302 itself, returns the final response, `is_redirect` is
+    # False, and this function returns happily having validated only the first
+    # URL. Every test would still pass. That is precisely the hole this module
+    # exists to close, so the precondition is now a check rather than prose.
+    if getattr(client, "follow_redirects", False):
+        raise UnsafeClient(
+            "safe_get requires an httpx client built with follow_redirects=False. "
+            "With redirects followed automatically, only the first URL is "
+            "validated and a 302 to a private address is followed unchecked."
+        )
+
     chain: List[str] = []
     current = url
 
