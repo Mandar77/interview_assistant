@@ -198,11 +198,21 @@ async def upload_answer_recording(
     # forge a log line, but this repository already carries two dozen
     # py/log-injection alerts and the decision taken on PR #58 was to stop
     # logging client-supplied values rather than add another one that has to be
-    # argued about. The filename tells an operator nothing the attempt id and
-    # byte count do not.
+    # argued about. The filename tells an operator nothing the ids do not.
+    #
+    # The id logged is the one on the row that was actually loaded and
+    # authorised, not the path parameter it was looked up by. Those are equal
+    # by the time this line runs -- owned_attempt would have raised otherwise --
+    # but only one of them is a value this process produced, and "it is equal
+    # to something trustworthy" is a harder property to keep true than "it came
+    # from the database".
     logger.info(
         "answer recording stored",
-        extra={"attempt_id": attempt_id, "bytes": len(data), "format": extension},
+        extra={
+            "attempt_id": attempt.get("id"),
+            "bytes": len(data),
+            "format": extension,
+        },
     )
     return _public(row)
 
