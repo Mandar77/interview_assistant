@@ -53,6 +53,7 @@ EVENTS = "proctoring_events"
 DECISIONS = "decisions"
 SLOTS = "interview_slots"
 PRACTICE = "practice_sessions"
+RECORDINGS = "recordings"
 
 # A single interview's event stream is already a few hundred rows. This bounds
 # one response, and the payload says when it was hit rather than quietly
@@ -91,6 +92,11 @@ async def _rows_for_user(user: PublicUser) -> Dict[str, List[Dict[str, Any]]]:
     # Keyed by user_id rather than candidate_user_id: practice is something
     # a person does alone, with no employer and no assignment attached.
     await collect(PRACTICE, user_id=user.id)
+    # Metadata only. The export is JSON and size-capped, so it carries the
+    # reference and the byte count rather than the audio itself; the
+    # recordings remain downloadable through /api/v1/recordings while the
+    # account exists.
+    await collect(RECORDINGS, candidate_user_id=user.id)
 
     # Proctoring events hang off attempts rather than off the user, so they
     # have to be gathered per attempt.
@@ -154,14 +160,36 @@ async def delete_my_account(user: PublicUser = Depends(get_current_user)):
 
     deleted: Dict[str, int] = {}
 
+    from services.recording_service import routes as recordings
+
     attempts = await repo.find(ATTEMPTS, where={"candidate_user_id": user.id})
     event_count = 0
+    recording_count = 0
     for attempt in attempts:
         for event in await repo.find(EVENTS, where={"attempt_id": attempt.get("id")}):
             await repo.delete(EVENTS, event["id"])
             event_count += 1
+        # Audio and rows together. Deleting the row alone would leave a
+        # recording of this person in the bucket after they asked for erasure,
+        # with nothing left that knows its key.
+        try:
+            recording_count += await recordings.delete_for_attempt(attempt.get("id"))
+        except Exception as exc:  # noqa: BLE001
+            # Refuse loudly rather than report a successful erasure over audio
+            # that is still there. 503 is retryable and says so; the
+            # alternative is a person believing their recordings are gone.
+            logger.exception("could not delete recordings during account erasure")
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Your recordings could not be deleted because the storage "
+                    "service did not respond, so nothing has been erased. "
+                    "Please try again shortly."
+                ),
+            ) from exc
         await repo.delete(ATTEMPTS, attempt["id"])
     deleted[EVENTS] = event_count
+    deleted[RECORDINGS] = recording_count
     deleted[ATTEMPTS] = len(attempts)
 
     for collection in (DECISIONS, SLOTS):

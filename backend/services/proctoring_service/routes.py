@@ -35,6 +35,7 @@ from services.evaluation_service.rubric_scorer import evaluate_response
 from db import retention
 from services.proctoring_service import attempt_defence as defence
 from services.proctoring_service.ownership import owned_attempt as _owned_attempt
+from services.recording_service import routes as recordings
 from services.proctoring_service.expiry import (
     DEFAULT_BATCH,
     count_expired,
@@ -66,6 +67,7 @@ EVENTS = "proctoring_events"
 DECISIONS = "decisions"
 REVIEWS = "reviews"
 INTERACTIONS = "ai_interactions"
+RECORDINGS = "recordings"
 AUDIT_LOG = "audit_log"
 ORG_INVITES = "org_invites"
 
@@ -774,7 +776,7 @@ async def enforce_retention(
             if verdict.delete:
                 # Enumerated BEFORE anything is removed, so a dry run reports
                 # the true blast radius rather than the parent alone.
-                for collection in (EVENTS, INTERACTIONS, REVIEWS):
+                for collection in (EVENTS, INTERACTIONS, REVIEWS, RECORDINGS):
                     for row in await repo.find(collection, where={"attempt_id": attempt_id}):
                         verdict.dependents.append({"collection": collection, "id": row["id"]})
                 if decision:
@@ -801,6 +803,13 @@ async def enforce_retention(
                 # leaves rows keyed to an id that no longer resolves, which
                 # nobody can reach, export or ever delete.
                 for dependent in verdict.dependents:
+                    if dependent["collection"] == RECORDINGS:
+                        # The row is a pointer; the audio is the thing.
+                        # Removing the row alone would strand a recording
+                        # of a person in the bucket with nothing left that
+                        # knows its key. Object first, so a store failure
+                        # leaves the pointer for the next sweep.
+                        await recordings.purge_object(dependent["id"])
                     await repo.delete(dependent["collection"], dependent["id"])
                     deleted["dependents"] += 1
                 await repo.delete(verdict.collection, verdict.id)

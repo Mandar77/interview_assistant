@@ -726,6 +726,12 @@ export interface AnswerPayload {
   code?: string;
   language?: string;
   transcript?: string;
+  /**
+   * Object key of a recorded spoken answer. The backend has carried this
+   * field since the schema was written and nothing ever populated it, which
+   * is why a `video_answer` question used to render a plain textarea.
+   */
+  file_ref?: string;
 }
 
 export const workspaceApi = {
