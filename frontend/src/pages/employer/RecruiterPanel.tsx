@@ -37,6 +37,7 @@ import {
 } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
 import { Button, EmptyState, Select, Skeleton, Textarea } from "../../ui";
+import RecordingPlayer from "../../components/RecordingPlayer";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, formatScore, getScoreColor } from "../../lib/utils";
 
@@ -1073,9 +1074,20 @@ export default function RecruiterPanel() {
             <h3 className="mb-2 text-sm font-semibold text-[var(--text-secondary)]">Per-question</h3>
             <ul className="mb-5 space-y-1">
               {(detail.attempt.scoring?.per_question ?? []).map((pq: any, i: number) => (
-                <li key={i} className="flex items-center justify-between border-b border-[var(--border)] py-1.5 text-sm">
-                  <span className="text-[var(--text-secondary)]">{pq.type} · {pq.scoring_mode}</span>
-                  <span className="font-mono font-medium text-[var(--text)]">{pq.score}/{pq.max_score}</span>
+                <li key={i} className="border-b border-[var(--border)] py-1.5 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">{pq.type} · {pq.scoring_mode}</span>
+                    <span className="font-mono font-medium text-[var(--text)]">{pq.score}/{pq.max_score}</span>
+                  </div>
+                  {/* Spoken answers can be heard, not just read. The transcript
+                      is what the score was built from; the audio is what says
+                      whether they actually said it. */}
+                  {pq.type === "video_answer" && pq.question_id && (
+                    <RecordingPlayer
+                      attemptId={detail.attempt.id}
+                      questionId={pq.question_id}
+                    />
+                  )}
                 </li>
               ))}
             </ul>

@@ -611,6 +611,13 @@ app.include_router(ats_router, prefix="/api/v1/ats", tags=["ATS"])
 from services.scheduler_service.routes import router as scheduler_router
 app.include_router(scheduler_router, prefix="/api/v1/scheduler", tags=["Scheduler"])
 
+# Recorded spoken answers. `video_answer` has always been a real question
+# type -- the bank produces them and the scorer scores them -- but nothing
+# ever populated AnswerSubmission.file_ref and AttemptRunner had no branch
+# for it, so the candidate got a textarea saying "Type your answer...".
+from services.recording_service.routes import router as recording_router
+app.include_router(recording_router, prefix="/api/v1/recordings", tags=["Recordings"])
+
 # A candidate's own practice history. It used to live only in their browser,
 # which meant clearing site data or picking up a different laptop silently
 # erased all of it -- and made signing in worth almost nothing to a

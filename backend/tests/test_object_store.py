@@ -281,6 +281,19 @@ def test_the_contract_holds_for_supabase():
 # ===========================================================================
 
 ESCAPES = [
+    # A Windows drive letter is the one that does not look like traversal.
+    # posixpath.normpath knows nothing about drives, so "C:/evil" survives
+    # normalisation untouched -- and pathlib treats it as absolute, so
+    # root / "C:/evil" DISCARDS the root entirely and yields C:/evil.
+    #
+    # LocalObjectStore._path catches it afterwards by checking containment,
+    # which is why the containment branch is not the belt-and-braces it looks
+    # like. CodeQL's py/path-injection alert on this file is what prompted
+    # checking; it was right that safe_key alone did not hold on Windows.
+    "C:/evil.bin",
+    "D:/somewhere/else.bin",
+    "C:relative.bin",
+    "a:b",
     "../etc/passwd",
     "a/../../b",
     "/absolute/path",

@@ -50,3 +50,33 @@ global.fetch = vi.fn(() => {
       "the component reach out — tests that depend on a server are not unit tests.",
   );
 }) as unknown as typeof fetch;
+
+// jsdom implements neither of these; every browser implements both.
+//
+// URL.createObjectURL is how a streamed recording becomes something an
+// <audio> element can play, and revokeObjectURL is how the blob behind it is
+// released. Without stubs, anything that plays back audio throws on its first
+// render here. Deliberately NOT no-ops that return the same string: the tests
+// that matter assert a URL is revoked, and that needs a distinguishable one.
+const urlCtor = URL as unknown as Record<string, unknown>;
+if (typeof urlCtor.createObjectURL !== "function") {
+  let objectUrlCount = 0;
+  urlCtor.createObjectURL = vi.fn(() => `blob:jsdom/${++objectUrlCount}`);
+  urlCtor.revokeObjectURL = vi.fn();
+}
+
+// Blob.text() is how a JSON body read as a blob gets parsed -- the playback
+// endpoint answers with either JSON or audio, so its client asks for a blob
+// and inspects the content type. jsdom's Blob stores the data but exposes no
+// text(); FileReader is present, so this is a real read rather than a fake.
+const blobProto = Blob.prototype as unknown as Record<string, unknown>;
+if (typeof blobProto.text !== "function") {
+  blobProto.text = function (this: Blob) {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(this);
+    });
+  };
+}

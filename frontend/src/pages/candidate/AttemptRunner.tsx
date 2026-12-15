@@ -31,6 +31,7 @@ import AttemptCodeWorkspace, {
   questionLanguage,
   starterFor,
 } from "../../components/AttemptCodeWorkspace";
+import AnswerRecorder from "../../components/AnswerRecorder";
 import AttemptDefence from "../../components/AttemptDefence";
 import { disposeRunner } from "../../lib/codeRunner";
 import { formatRemaining, useAttemptClock } from "../../hooks/useAttemptClock";
@@ -75,6 +76,13 @@ export default function AttemptRunner() {
   // once and must still see the latest answers rather than a stale closure.
   const answersRef = useRef(answers);
   answersRef.current = answers;
+  // Recorded answers are a second map rather than a value in `answers`,
+  // because a spoken question has both an object key and optional typed
+  // notes, and squeezing the two into one slot would mean one of them
+  // silently winning.
+  const [recordings, setRecordings] = useState<Record<string, string>>({});
+  const recordingsRef = useRef(recordings);
+  recordingsRef.current = recordings;
   const questionsRef = useRef(questions);
   questionsRef.current = questions;
   const attemptIdRef = useRef<string | null>(null);
@@ -96,7 +104,13 @@ export default function AttemptRunner() {
           // is what the constant was standing in for.
           language: questionLanguage(q),
         };
-      return { question_id: q.id, type: q.type, transcript: current[q.id] || "" };
+      const ref = recordingsRef.current[q.id];
+      return {
+        question_id: q.id,
+        type: q.type,
+        transcript: current[q.id] || "",
+        ...(ref ? { file_ref: ref } : {}),
+      };
     });
   }, []);
 
@@ -150,10 +164,15 @@ export default function AttemptRunner() {
       // Put back whatever the last snapshot held. Mapped out of the wire
       // shape and back into the one the inputs use.
       const restored: Record<string, any> = {};
+      const restoredRecordings: Record<string, string> = {};
       for (const a of res.restored_answers ?? []) {
         if (a.type === "mcq") restored[a.question_id] = a.selected_option_ids?.[0] ?? "";
         else if (a.type === "coding") restored[a.question_id] = a.code ?? "";
         else restored[a.question_id] = a.transcript ?? "";
+        // A recording survives a resume: the audio is already on the
+        // server, so re-recording should be a choice rather than the only
+        // way to have an answer again.
+        if (a.file_ref) restoredRecordings[a.question_id] = a.file_ref;
       }
 
       // Seed coding questions from their starter code -- but only where the
@@ -170,6 +189,7 @@ export default function AttemptRunner() {
       }
 
       if (Object.keys(restored).length) setAnswers(restored);
+      if (Object.keys(restoredRecordings).length) setRecordings(restoredRecordings);
 
       setStarted(true);
       if (res.assessment.permissions?.force_fullscreen) await enterFullscreen();
@@ -459,6 +479,31 @@ export default function AttemptRunner() {
                     )
                   }
                 />
+              ) : q.type === "video_answer" ? (
+                /* The branch this question type never had. The bank produces
+                   video_answer questions and the scorer scores them, but with
+                   no case here they fell through to the textarea below --
+                   so a candidate asked to speak was quietly asked to type. */
+                <div className="space-y-3">
+                  {attemptId && (
+                    <AnswerRecorder
+                      attemptId={attemptId}
+                      questionId={q.id}
+                      existingRef={recordings[q.id] ?? null}
+                      onStored={(fileRef: string) => {
+                        setRecordings((prev) => ({ ...prev, [q.id]: fileRef }));
+                        scheduleSave();
+                      }}
+                    />
+                  )}
+                  <Textarea
+                    rows={3}
+                    value={answers[q.id] || ""}
+                    onChange={(e) => setAnswer(q.id, e.target.value)}
+                    placeholder="Anything you want to add in writing (optional)…"
+                    className="text-sm"
+                  />
+                </div>
               ) : (
                 <Textarea
                   rows={5}
