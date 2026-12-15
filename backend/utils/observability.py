@@ -149,6 +149,29 @@ _STANDARD_FIELDS = frozenset(
 ) | {"message", "asctime", "taskName"}
 
 
+# Why `extra=` cannot forge a log line here, whatever CodeQL says
+# ---------------------------------------------------------------
+# py/log-injection fires on any request-derived value reaching a logging call,
+# and this repository carries a couple of dozen of them. For values passed as
+# `extra=` -- as opposed to interpolated into the message -- the finding does
+# not survive contact with either formatter above:
+#
+#   * JsonFormatter puts the whole record through json.dumps. A newline inside
+#     a value is encoded as an escape sequence, so it stays inside its own
+#     JSON string and cannot start a line.
+#   * ReadableFormatter's format string is asctime/name/levelname/message. It
+#     references no `extra` field at all, so those values are never rendered,
+#     and what is rendered goes through redact().
+#
+# So an `extra=` value is either escaped or absent. That is a property of this
+# module rather than of any individual call site, which is why it is written
+# down here instead of being re-argued at each one.
+#
+# It does NOT extend to values interpolated into the message itself. Those
+# reach the output, and redact() stripping newlines is what stands between
+# them and a forged line.
+
+
 def configure_logging(debug: bool, json_logs: bool = True) -> None:
     """Install the formatter on the root handler.
 

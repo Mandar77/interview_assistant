@@ -195,17 +195,18 @@ async def upload_answer_recording(
     await repo.upsert(COLLECTION, row)
 
     # Server-generated values only. safe_filename() strips the characters that
-    # forge a log line, but this repository already carries two dozen
-    # py/log-injection alerts and the decision taken on PR #58 was to stop
-    # logging client-supplied values rather than add another one that has to be
-    # argued about. The filename tells an operator nothing the ids do not.
+    # forge a log line, but the filename tells an operator nothing the ids do
+    # not, so it is simply not logged -- the same choice PR #58 made.
     #
-    # The id logged is the one on the row that was actually loaded and
-    # authorised, not the path parameter it was looked up by. Those are equal
-    # by the time this line runs -- owned_attempt would have raised otherwise --
-    # but only one of them is a value this process produced, and "it is equal
-    # to something trustworthy" is a harder property to keep true than "it came
-    # from the database".
+    # The id logged is the one on the row that was loaded and authorised rather
+    # than the path parameter it was looked up by. They are equal by the time
+    # this runs, since owned_attempt would have raised otherwise, but only one
+    # of them is a value this process produced.
+    #
+    # CodeQL still reports py/log-injection here, because it tracks taint
+    # through the repository lookup. See the note beside the formatters in
+    # utils/observability.py for why an `extra=` value cannot forge a line in
+    # this codebase under either of them.
     logger.info(
         "answer recording stored",
         extra={
