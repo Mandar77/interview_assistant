@@ -26,6 +26,7 @@ and (de)serialize at their boundary.
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 import logging
 import os
@@ -88,6 +89,49 @@ class Repository:
         return len(results)
 
 
+#: How many times to retry the rename, and how long to wait between tries.
+#: Five tries over ~0.4s total: long enough to outlast a scanner or a sync
+#: client holding the file, short enough that a genuinely stuck write fails
+#: while someone is still watching.
+_REPLACE_ATTEMPTS = 5
+_REPLACE_BACKOFF_SECONDS = 0.025
+
+
+def _replace_atomically(tmp: Path, path: Path) -> None:
+    """Rename `tmp` over `path`, retrying the Windows-only contention case.
+
+    `os.replace` is atomic on POSIX and on Windows, and this line used to say
+    so and stop there. Atomic is not the same as always permitted: on Windows
+    the rename fails with PermissionError (WinError 5) when any other process
+    holds the destination open without FILE_SHARE_DELETE. Antivirus scanners
+    and file-sync clients both do that, routinely and briefly -- this was
+    found when a browser-test run threw it from here, on a checkout living
+    inside a synced folder.
+
+    The failure matters more than it looks. The write is already committed to
+    the in-memory cache by the time this runs, so an exception here leaves the
+    process believing it saved something it did not, and the JSON backend is
+    the self-hosted tier's real storage rather than a test fixture.
+
+    Retrying is the whole fix: the contention is measured in milliseconds. If
+    it genuinely will not go, the error is raised rather than swallowed --
+    losing a write quietly is the outcome worth avoiding, and a caller that
+    sees the exception can at least say so.
+    """
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS - 1:
+                logger.error(
+                    "could not replace %s after %d attempts; the write was not saved",
+                    path.name, _REPLACE_ATTEMPTS,
+                )
+                raise
+            time.sleep(_REPLACE_BACKOFF_SECONDS * (attempt + 1))
+
+
 class JsonRepository(Repository):
     """File-backed repository: one JSON file per collection.
 
@@ -141,7 +185,7 @@ class JsonRepository(Repository):
         tmp = path.with_suffix(".json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self._cache[collection], f, indent=2, default=str)
-        os.replace(tmp, path)  # atomic on POSIX & Windows
+        _replace_atomically(tmp, path)
 
     @staticmethod
     def _matches(doc: Dict[str, Any], where: Dict[str, Any]) -> bool:

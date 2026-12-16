@@ -131,10 +131,38 @@ class PublicUser(BaseModel):
 # =============================================================================
 
 class QuestionType(str, Enum):
+    """The question types an assessment can hold.
+
+    Four of these are real end to end -- something authors them, AttemptRunner
+    renders them, and the scorer scores them:
+
+        mcq            the builder's "Add MCQ section"; auto-scored
+        coding         the question bank and JD starters; auto-scored
+        system_design  the question bank; AI-scored against a design rubric
+        video_answer   the question bank; AI-scored, with a recorded answer
+
+    The last two are **declared intent, not working features**. No authoring
+    path produces either one: the builder only adds MCQ, the bank offers
+    coding, system_design and video_answer, and the JD generator emits coding.
+    So no assessment can contain one, and neither has a render branch or a
+    scorer branch.
+
+    Said plainly because the reverse assumption has already cost time here. A
+    `video_answer` question fell through to a plain textarea for months
+    because the type existed and looked supported, and a DiagramCanvas was
+    nearly wired into assessments on the strength of the component existing.
+    A name in an enum is not a feature.
+
+    Implementing either means deciding the authoring story first -- and for
+    file_upload, what scoring a file even means (manual review is the honest
+    answer; `scoring_mode="manual"` already exists for it).
+    """
+
     MCQ = "mcq"
     CODING = "coding"
     VIDEO_ANSWER = "video_answer"
     SYSTEM_DESIGN = "system_design"
+    # Not authorable, not rendered, not scored. See the docstring.
     FILE_UPLOAD = "file_upload"
     LIVE_INTERVIEW = "live_interview"
 

@@ -46,6 +46,9 @@ router = APIRouter()
 
 ASSESSMENTS = "assessments"
 ASSIGNMENTS = "assignments"
+#: Read only to refuse a delete that would orphan them; this service does
+#: not otherwise own attempts.
+ATTEMPTS = "attempts"
 TEMPLATES = "assessment_templates"
 BANK = "question_bank"
 USERS = "users"
@@ -224,6 +227,31 @@ async def delete_assessment(
 ):
     doc = await _owned_assessment(assessment_id, user)
     repo = get_repository()
+
+    # Refuse once anyone has been assigned it. Deleting the row removed the
+    # assessment and nothing else, leaving assignments and attempts pointing
+    # at an id that no longer resolves: the candidate's workspace showed a
+    # card titled "Assessment", and the recruiter panel loaded an attempt
+    # whose questions and scorecard criteria had both vanished.
+    #
+    # Refusing rather than cascading, for the reason data_rights.py already
+    # settled: an attempt is the candidate's record of work they did, and an
+    # employer tidying their list is not a reason to erase it. `archived` is
+    # the status that exists for "stop using this", and it keeps the history
+    # readable.
+    assignments = await repo.find(ASSIGNMENTS, where={"assessment_id": assessment_id})
+    attempts = await repo.find(ATTEMPTS, where={"assessment_id": assessment_id})
+    if assignments or attempts:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"This assessment has been assigned to {len(assignments)} "
+                f"candidate(s) and has {len(attempts)} attempt(s), so deleting it "
+                "would leave their records pointing at nothing. Archive it "
+                "instead to stop assigning it while keeping the history."
+            ),
+        )
+
     await repo.delete(ASSESSMENTS, assessment_id)
     # The title, because after this the row that held it is gone and an entry
     # naming only a uuid tells a later reader nothing.
