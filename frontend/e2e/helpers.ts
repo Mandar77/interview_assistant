@@ -113,12 +113,45 @@ export function captureDialog(page: Page): { text: () => string | null } {
  * skip the thing most likely to be broken. The MCQ is the one question type
  * that needs no model to produce, which keeps the whole flow deterministic.
  */
+export interface AssignedAssessment {
+  title: string;
+  /** Still signed in, so a test can come back and review the attempt. */
+  employerPage: Page;
+  close: () => Promise<void>;
+}
+
+/**
+ * As `assignOneMcqAssessment`, but hands back the employer still signed in.
+ *
+ * The review flow needs the same employer who created the assessment, and a
+ * helper that closed its own context forced a second signup that then could
+ * not see the first one's org.
+ */
+export async function setupAssignedAssessment(
+  browser: Browser,
+  candidateUsername: string,
+  permissions: string[] = [],
+): Promise<AssignedAssessment> {
+  const { title, page, ctx } = await buildAndAssign(browser, candidateUsername, permissions);
+  return { title, employerPage: page, close: () => ctx.close() };
+}
+
 export async function assignOneMcqAssessment(
   browser: Browser,
   candidateUsername: string,
   /** Proctoring toggles to switch on in the builder, by their visible label. */
   permissions: string[] = [],
 ): Promise<string> {
+  const { title, ctx } = await buildAndAssign(browser, candidateUsername, permissions);
+  await ctx.close();
+  return title;
+}
+
+async function buildAndAssign(
+  browser: Browser,
+  candidateUsername: string,
+  permissions: string[],
+) {
   const employer = identity("setupemp");
   const title = `Attempt Assessment ${RUN}`;
 
@@ -153,7 +186,6 @@ export async function assignOneMcqAssessment(
   // request has demonstrably completed before the context closes.
   await expect(usernames).toHaveValue("", { timeout: 20_000 });
 
-  await ctx.close();
-  return title;
+  return { title, page, ctx };
 }
 
