@@ -330,6 +330,29 @@ async def assign_assessment(
             candidate_user_id=candidate_id,
             due_at=req.due_at,
         )
+
+        # Tell them. Assigning an assessment and never notifying anyone was
+        # the defect: this route wrote a row, and /recruiter/send-invite --
+        # which does send -- had no caller anywhere in the frontend. A
+        # candidate found out by logging in and looking, if they thought to.
+        #
+        # Blocking SMTP inside the loop is deliberate and bounded: with no
+        # SMTP configured this is a log call, and with it configured a batch
+        # is a handful of candidates. An outbox would be the answer at a size
+        # this deployment does not have.
+        from config.settings import settings as _settings
+        from services.comms_service.mailer import send_assessment_invite
+
+        candidate_email = matches[0].get("email") if matches else None
+        outcome = send_assessment_invite(
+            candidate_email=candidate_email,
+            candidate_name=(matches[0].get("full_name") if matches else "") or username,
+            assessment_title=doc.get("title", "Assessment"),
+            base_url=_settings.app_base_url,
+            assignment_id=assignment.id,
+        )
+        assignment.invite_status = outcome["status"]
+
         await repo.insert(ASSIGNMENTS, assignment.model_dump())
         created.append(assignment)
     # One entry for the batch, with a count. Twelve entries for one click
@@ -337,7 +360,15 @@ async def assign_assessment(
     await audit.record(
         repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
         action="assessment.assigned", target_type="assessment", target_id=assessment_id,
-        detail={"candidates": len(created)},
+        detail={
+            "candidates": len(created),
+            # Counted, not listed: a username is an identifier a deletion
+            # request has to be able to reach, and data_rights.py set the rule
+            # that an audit line must not reintroduce one.
+            "not_emailed": sum(
+                1 for a in created if a.invite_status == "no_account"
+            ),
+        },
     )
     return created
 

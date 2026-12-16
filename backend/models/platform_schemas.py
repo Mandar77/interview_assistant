@@ -275,6 +275,11 @@ class AssessmentAssignment(BaseModel):
     status: str = "invited"  # invited | started | submitted | evaluated
     invited_at: str = Field(default_factory=_now)
     due_at: Optional[str] = None
+    #: What became of the invite email: sent | logged | no_account | failed.
+    #: Persisted rather than returned once, because "assigned" and "told" are
+    #: different things and an employer needs to see weeks later which
+    #: candidates were never actually reached. See comms_service/mailer.py.
+    invite_status: str = "not_sent"
 
 
 class AssessmentTemplate(BaseModel):

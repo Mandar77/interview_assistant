@@ -185,6 +185,13 @@ export interface Assignment {
   candidate_user_id?: string | null;
   status: string;
   invited_at: string;
+  /**
+   * What became of the invite email. "no_account" means the username has not
+   * been registered, so nobody could be emailed -- the candidate has been
+   * assigned and not told, which is the one outcome the UI must not round off
+   * to success.
+   */
+  invite_status?: "sent" | "logged" | "no_account" | "failed" | "not_sent";
 }
 
 /**

@@ -80,6 +80,7 @@ class MasterTestRunner:
             TestSuite("Object store", "test_object_store.py", 180),
             TestSuite("Practice history", "test_practice_history.py", 180),
             TestSuite("Answer recordings", "test_answer_recordings.py", 240),
+            TestSuite("Assignment invites", "test_assignment_invites.py", 180),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI

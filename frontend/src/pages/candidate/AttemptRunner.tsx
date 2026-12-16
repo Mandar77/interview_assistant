@@ -504,6 +504,40 @@ export default function AttemptRunner() {
                     className="text-sm"
                   />
                 </div>
+              ) : q.type === "system_design" ? (
+                /* A design answer used to get the same five-row box as every
+                   other question, captioned "Type your answer…".
+
+                   There is a DiagramCanvas in this codebase and it is
+                   deliberately NOT used here. It is a cross-origin iframe to
+                   excalidraw.com that cannot read its own pixels -- the
+                   practice flow only ever sees it via whole-screen capture --
+                   and the grader scores the written answer, not a picture. In
+                   a proctored attempt an embedded third-party collaborative
+                   board would also be somewhere to paste a prepared design.
+
+                   So: room to write, and the three things the rubric actually
+                   looks for, quoted from the grader rather than invented. It
+                   scores 0-19 when no design reasoning is present, which is
+                   worth knowing before you answer rather than after. */
+                <div className="space-y-2">
+                  <Textarea
+                    rows={14}
+                    value={answers[q.id] || ""}
+                    onChange={(e) => setAnswer(q.id, e.target.value)}
+                    placeholder={
+                      "Describe your design in writing — components and how they " +
+                      "fit together, how it behaves as load grows, and the " +
+                      "trade-offs you chose and why."
+                    }
+                    className="text-sm"
+                  />
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Scored on architecture quality, scalability reasoning and
+                    explicit trade-offs. An answer that describes components without
+                    reasoning about them scores poorly, so say why as well as what.
+                  </p>
+                </div>
               ) : (
                 <Textarea
                   rows={5}
