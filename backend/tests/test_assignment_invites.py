@@ -311,6 +311,118 @@ def test_an_assessment_with_attempts_is_protected_even_with_no_assignment():
     check("the refusal counts the attempt", "1 attempt" in r.text, r.text[:200])
 
 
+def test_an_invite_can_be_sent_again_once_the_candidate_signs_up():
+    """The case the invite work created.
+
+    Assigning a username nobody has registered records `no_account` -- which
+    is honest, and useless on its own. Once that person signs up there has to
+    be a way to actually tell them, and it has to update the record so the
+    panel stops showing them as never reached.
+    """
+    emp, _ = signup("emp-k", role="employer_admin", org=f"Org Inv K {RUN}")
+    aid = published_assessment(emp)
+    ghost = f"latecomer{RUN}"
+
+    original = mailer.send_email
+    mailer.send_email = lambda to, s, b: {"status": "logged"}
+    try:
+        rows = assign(emp, aid, [ghost]).json()
+    finally:
+        mailer.send_email = original
+
+    check("assigning an unregistered username records no_account",
+          rows and rows[0].get("invite_status") == "no_account", repr(rows))
+    assignment_id = rows[0]["id"]
+
+    # Resending before they exist changes nothing, and says so.
+    r = client.post(
+        f"/api/v1/assessments/{aid}/assignments/{assignment_id}/resend",
+        headers=auth(emp))
+    check("resending to a non-existent account is still no_account",
+          r.status_code == 200 and r.json().get("invite_status") == "no_account",
+          r.text[:140])
+
+    # Now they sign up with that username.
+    client.post("/api/v1/auth/signup",
+                json={"email": f"{ghost}@invite.example.com", "username": ghost,
+                      "password": PASSWORD, "role": "candidate"},
+                headers={"X-Forwarded-For": "198.51.100.200"})
+
+    sent = []
+    mailer.send_email = lambda to, s, b: (sent.append(to) or {"status": "logged"})
+    try:
+        r = client.post(
+            f"/api/v1/assessments/{aid}/assignments/{assignment_id}/resend",
+            headers=auth(emp))
+    finally:
+        mailer.send_email = original
+
+    check("resending now reaches them", r.status_code == 200, r.text[:140])
+    check("an email was produced", len(sent) == 1, f"{len(sent)} emails")
+    check("and it went to their address",
+          sent and sent[0] == f"{ghost}@invite.example.com", repr(sent))
+    check("the outcome is no longer no_account",
+          r.json().get("invite_status") == "logged", r.text[:140])
+
+    # Persisted, not just returned: the panel reads the stored row.
+    listed = client.get(f"/api/v1/assessments/{aid}/assignments", headers=auth(emp))
+    row = next((x for x in listed.json() if x["id"] == assignment_id), None)
+    check("the stored assignment records it too",
+          row and row.get("invite_status") == "logged", repr(row))
+
+
+def test_another_org_cannot_resend_an_invite():
+    emp_a, _ = signup("emp-l", role="employer_admin", org=f"Org Inv L {RUN}")
+    emp_b, _ = signup("emp-m", role="employer_admin", org=f"Org Inv M {RUN}")
+    aid = published_assessment(emp_a)
+
+    original = mailer.send_email
+    mailer.send_email = lambda to, s, b: {"status": "logged"}
+    try:
+        rows = assign(emp_a, aid, [f"someone{RUN}"]).json()
+    finally:
+        mailer.send_email = original
+
+    r = client.post(
+        f"/api/v1/assessments/{aid}/assignments/{rows[0]['id']}/resend",
+        headers=auth(emp_b))
+    check("a foreign org cannot resend", r.status_code in (403, 404),
+          f"got {r.status_code}")
+
+
+def test_an_assignment_belonging_to_another_org_is_refused():
+    """Both halves of the check, not just the one the happy path reaches.
+
+    _owned_assessment already refuses a foreign org's assessment, so removing
+    the org check on the ASSIGNMENT left every other test green. The row is
+    the thing being acted on, and an assignment whose org does not match the
+    assessment it hangs off is inconsistent data -- which is exactly when a
+    guard has to hold rather than assume.
+    """
+    import asyncio
+
+    from db import get_repository
+
+    emp, _ = signup("emp-n", role="employer_admin", org=f"Org Inv N {RUN}")
+    aid = published_assessment(emp)
+
+    rogue_id = f"ag-rogue-{RUN}"
+    asyncio.run(get_repository().insert("assignments", {
+        "id": rogue_id,
+        "assessment_id": aid,
+        # Under an assessment this employer owns, but belonging to nobody
+        # they are.
+        "org_id": f"some-other-org-{RUN}",
+        "candidate_username": f"notyours{RUN}",
+        "status": "invited",
+    }))
+
+    r = client.post(f"/api/v1/assessments/{aid}/assignments/{rogue_id}/resend",
+                    headers=auth(emp))
+    check("an assignment from another org is refused even under an owned assessment",
+          r.status_code == 404, f"got {r.status_code}: {r.text[:120]}")
+
+
 def test_an_employer_cannot_invite_into_another_org():
     emp_a, _ = signup("emp-f", role="employer_admin", org=f"Org Inv F {RUN}")
     emp_b, _ = signup("emp-g", role="employer_admin", org=f"Org Inv G {RUN}")
@@ -338,6 +450,9 @@ if __name__ == "__main__":
     test_deleting_an_assessment_nobody_has_been_given_is_allowed()
     test_deleting_an_assigned_assessment_is_refused()
     test_an_assessment_with_attempts_is_protected_even_with_no_assignment()
+    test_an_invite_can_be_sent_again_once_the_candidate_signs_up()
+    test_another_org_cannot_resend_an_invite()
+    test_an_assignment_belonging_to_another_org_is_refused()
     test_an_employer_cannot_invite_into_another_org()
 
     report_unrun(globals(), _ran)

@@ -177,6 +177,16 @@ export interface Assessment {
   blind_review?: boolean;
 }
 
+/**
+ * What became of an invite. Named rather than inlined so the resend endpoint
+ * and the assignment row cannot drift into different spellings of the same
+ * set -- which they immediately did when one of them was `string`.
+ *
+ * "logged" is not success: it means no SMTP is configured and the candidate
+ * received nothing.
+ */
+export type InviteStatus = "sent" | "logged" | "no_account" | "failed" | "not_sent";
+
 export interface Assignment {
   id: string;
   assessment_id: string;
@@ -191,7 +201,7 @@ export interface Assignment {
    * assigned and not told, which is the one outcome the UI must not round off
    * to success.
    */
-  invite_status?: "sent" | "logged" | "no_account" | "failed" | "not_sent";
+  invite_status?: InviteStatus;
 }
 
 /**
@@ -660,6 +670,19 @@ export const assessmentApi = {
       .then((r) => r.data),
   assignments: (id: string) =>
     api.get<Assignment[]>(`/assessments/${id}/assignments`).then((r) => r.data),
+  /**
+   * Send one assignment's invite again, by id.
+   *
+   * By assignment rather than by address: the employer is entitled to know
+   * who they invited, but the browser does not need a candidate's email in
+   * order to ask for a resend. The server resolves it.
+   */
+  resendInvite: (assessmentId: string, assignmentId: string) =>
+    api
+      .post<{ invite_status: InviteStatus }>(
+        `/assessments/${assessmentId}/assignments/${assignmentId}/resend`,
+      )
+      .then((r) => r.data),
   saveAsTemplate: (id: string, name: string, description?: string) =>
     api.post(`/assessments/${id}/save-as-template`, { name, description }).then((r) => r.data),
   bank: (filters: { q?: string; tags?: string; difficulty?: string; type?: string } = {}) =>
@@ -841,12 +864,12 @@ export const recruiterApi = {
     api
       .post("/recruiter/decision", { attempt_id, verdict, note, send_email })
       .then((r) => r.data),
-  sendInvite: (body: {
-    candidate_email: string;
-    candidate_name: string;
-    assessment_id: string;
-    assignment_id?: string;
-  }) => api.post("/recruiter/send-invite", body).then((r) => r.data),
+  // `sendInvite` lived here and nothing ever called it. Resending is now
+  // `assessmentApi.resendInvite`, which goes by assignment id and does not
+  // need the browser to hold a candidate's address. POST /recruiter/send-invite
+  // remains on the server for sending to an arbitrary address, which no
+  // screen currently does -- a helper for a button that does not exist is
+  // the thing this codebase keeps having to delete.
 };
 
 export const cultureApi = {

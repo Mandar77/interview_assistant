@@ -401,6 +401,60 @@ async def assign_assessment(
     return created
 
 
+@router.post("/{assessment_id}/assignments/{assignment_id}/resend")
+async def resend_invite(
+    assessment_id: str,
+    assignment_id: str,
+    user: PublicUser = Depends(get_employer_user),
+):
+    """Send the invite for one assignment again.
+
+    By assignment id rather than by email address. The employer is entitled
+    to know who they invited, but the browser does not need a candidate's
+    address in order to ask for a resend -- resolving it here keeps it out of
+    a response, a log and anyone's devtools.
+
+    The common case this exists for is the one the invite work created:
+    assigning a username nobody had registered records `no_account`, and once
+    that person signs up there needs to be a way to actually tell them.
+    """
+    doc = await _owned_assessment(assessment_id, user)
+    repo = get_repository()
+
+    assignment = await repo.get(ASSIGNMENTS, assignment_id)
+    if not assignment or assignment.get("assessment_id") != assessment_id:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    if assignment.get("org_id") != user.org_id:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    from config.settings import settings as _settings
+    from services.comms_service.mailer import send_assessment_invite
+
+    candidate_email = None
+    username = assignment.get("candidate_username") or ""
+    matches = await repo.find(USERS, where={"username": username})
+    if matches:
+        candidate_email = matches[0].get("email")
+
+    outcome = send_assessment_invite(
+        candidate_email=candidate_email,
+        candidate_name=(matches[0].get("full_name") if matches else "") or username,
+        assessment_title=doc.get("title", "Assessment"),
+        base_url=_settings.app_base_url,
+        assignment_id=assignment_id,
+    )
+    # Recorded, not just returned: the panel reads this to show who has still
+    # never been reached, which is the whole reason the field exists.
+    await repo.update(ASSIGNMENTS, assignment_id, {"invite_status": outcome["status"]})
+
+    await audit.record(
+        repo, org_id=user.org_id, actor_id=user.id, actor_username=user.username,
+        action="invite.resent", target_type="assessment", target_id=assessment_id,
+        detail={"delivered": outcome["status"]},
+    )
+    return {"invite_status": outcome["status"]}
+
+
 @router.get("/{assessment_id}/assignments", response_model=List[AssessmentAssignment])
 async def list_assignments(
     assessment_id: str, user: PublicUser = Depends(get_employer_user)
