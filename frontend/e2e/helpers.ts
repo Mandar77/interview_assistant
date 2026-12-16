@@ -9,7 +9,7 @@
  * previous run is a test that fails for a reason unrelated to the code.
  */
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 
 export const PASSWORD = "correct-horse-battery-staple";
 
@@ -29,11 +29,38 @@ export interface Identity {
   username: string;
 }
 
+/**
+ * Counted as well as labelled.
+ *
+ * RUN alone makes identities unique between runs but not within one: a helper
+ * called from four tests handed all four the same account, and the second got
+ * "Email already registered" — which reads as an app bug in the test that
+ * happens to run second rather than as a fixture reused four times.
+ */
+let issued = 0;
+
 export function identity(label: string): Identity {
-  return {
-    email: `${label}-${RUN}@e2e.example.com`,
-    username: `${label}${RUN}`,
-  };
+  issued += 1;
+  const tag = `${label}${RUN}x${issued}`;
+  return { email: `${tag}@e2e.example.com`, username: tag };
+}
+
+/**
+ * Every identity signs up from its own apparent address.
+ *
+ * Signup is limited to five per fifteen minutes per client, and the limiter
+ * keys on X-Forwarded-For when it is present. Without this the suite shares
+ * one bucket: it was already sitting exactly on the limit, so the sixth test
+ * anyone added would have failed on the limiter rather than on the code, and
+ * looked like a flaky app. The Python suites do the same thing for the same
+ * reason -- it keeps the limiter switched on rather than working around it.
+ */
+let apparentClients = 0;
+
+function nextClientAddress(): string {
+  apparentClients += 1;
+  // 203.0.113.0/24 is TEST-NET-3, reserved for documentation and examples.
+  return `203.0.113.${apparentClients % 250}`;
 }
 
 /** Sign up through the real form, as a candidate or an employer. */
@@ -43,6 +70,7 @@ export async function signUp(
   role: "Candidate" | "Employer",
   orgName?: string,
 ): Promise<void> {
+  await page.context().setExtraHTTPHeaders({ "X-Forwarded-For": nextClientAddress() });
   await page.goto("/signup");
   await page.getByRole("button", { name: role, exact: true }).click();
   await page.getByPlaceholder("you@company.com").fill(who.email);
@@ -74,3 +102,47 @@ export function captureDialog(page: Page): { text: () => string | null } {
   });
   return { text: () => seen };
 }
+
+
+/**
+ * An employer signs up, builds a one-MCQ assessment, publishes it, and
+ * assigns it to `candidateUsername`. Returns the assessment's title.
+ *
+ * Driven through the UI rather than the API on purpose: these tests exist
+ * because the UI and the API disagreed, so setup that skipped the UI would
+ * skip the thing most likely to be broken. The MCQ is the one question type
+ * that needs no model to produce, which keeps the whole flow deterministic.
+ */
+export async function assignOneMcqAssessment(
+  browser: Browser,
+  candidateUsername: string,
+): Promise<string> {
+  const employer = identity("setupemp");
+  const title = `Attempt Assessment ${RUN}`;
+
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  page.on("dialog", (d) => void d.accept());
+
+  await signUp(page, employer, "Employer", `Attempt Org ${RUN}`);
+  await page.getByPlaceholder(/Name a new assessment/i).fill(title);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page).toHaveURL(/\/employer\/assessments\//, { timeout: 20_000 });
+
+  await page.getByRole("button", { name: /Add MCQ section/i }).click();
+  const publish = page.getByRole("button", { name: "Publish", exact: true });
+  await expect(publish).toBeEnabled();
+  await publish.click();
+
+  const usernames = page.getByPlaceholder(/comma or space separated/i);
+  await expect(usernames).toBeVisible({ timeout: 20_000 });
+  await usernames.fill(candidateUsername);
+  await page.getByRole("button", { name: "Assign", exact: true }).click();
+  // The dialog handler above accepts it; wait for the box to clear so the
+  // request has demonstrably completed before the context closes.
+  await expect(usernames).toHaveValue("", { timeout: 20_000 });
+
+  await ctx.close();
+  return title;
+}
+
