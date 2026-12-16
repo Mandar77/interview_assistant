@@ -116,6 +116,8 @@ export function captureDialog(page: Page): { text: () => string | null } {
 export async function assignOneMcqAssessment(
   browser: Browser,
   candidateUsername: string,
+  /** Proctoring toggles to switch on in the builder, by their visible label. */
+  permissions: string[] = [],
 ): Promise<string> {
   const employer = identity("setupemp");
   const title = `Attempt Assessment ${RUN}`;
@@ -130,6 +132,15 @@ export async function assignOneMcqAssessment(
   await expect(page).toHaveURL(/\/employer\/assessments\//, { timeout: 20_000 });
 
   await page.getByRole("button", { name: /Add MCQ section/i }).click();
+
+  // The permission toggles are <button> elements, not checkboxes, and they
+  // carry no aria-pressed -- so there is no accessible state to assert and
+  // no .check() to call. Matching on the label text and clicking once is
+  // what is available; they all default off, so one click turns one on.
+  for (const label of permissions) {
+    await page.getByRole("button", { name: new RegExp(label, "i") }).click();
+  }
+
   const publish = page.getByRole("button", { name: "Publish", exact: true });
   await expect(publish).toBeEnabled();
   await publish.click();
