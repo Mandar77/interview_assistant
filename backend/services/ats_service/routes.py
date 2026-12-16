@@ -25,7 +25,6 @@ from models.platform_schemas import (
     ATSWebhookPayload,
 )
 from services.ats_service.signature import verify_webhook_signature
-from services.comms_service.mailer import invite_email, send_email
 
 logger = logging.getLogger(__name__)
 
@@ -58,14 +57,20 @@ async def ats_webhook(payload: ATSWebhookPayload):
     )
     await repo.insert(ASSIGNMENTS, assignment.model_dump())
 
-    # Fire-and-record an invite email (logged if SMTP unset).
+    # The same invite path assigning and re-sending both use. This was a
+    # third hand-rolled copy of "build a link, render the template, send" --
+    # and the three had already begun to differ.
     from config.settings import settings
+    from services.comms_service.mailer import send_assessment_invite
 
-    link = f"{settings.app_base_url}/workspace?assignment={assignment.id}"
-    subject, body = invite_email(
-        payload.candidate_name, assessment.get("title", "Assessment"), link
+    email = send_assessment_invite(
+        candidate_email=payload.candidate_email,
+        candidate_name=payload.candidate_name,
+        assessment_title=assessment.get("title", "Assessment"),
+        base_url=settings.app_base_url,
+        assignment_id=assignment.id,
     )
-    email = send_email(payload.candidate_email, subject, body)
+    assignment.invite_status = email["status"]
 
     logger.info(
         "ATS intake from %s: assigned %s to %s",

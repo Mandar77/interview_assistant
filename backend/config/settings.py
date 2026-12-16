@@ -109,6 +109,23 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     # Shared secret for the ATS webhook HMAC. Unset is tolerated outside
     # production and fatal inside it -- see services/ats_service/signature.py.
+    # Outbound: telling the ATS what was decided. Empty URL means off, which
+    # is the default -- an integration that posts candidate data somewhere
+    # should be something an operator switched on deliberately.
+    #
+    # Operator config rather than a per-org field on purpose: a URL any
+    # employer admin could set is an SSRF primitive pointed at this service's
+    # own network. Read by services/ats_service/outbound.py.
+    ats_outbound_url: str = Field(
+        default="", description="Where to POST hiring decisions; empty disables it"
+    )
+    # Separate from the inbound secret deliberately. One key in both
+    # directions means a compromised receiver can forge requests back INTO
+    # this service.
+    ats_outbound_secret: str = Field(
+        default="", description="HMAC key for outbound webhooks"
+    )
+
     ats_webhook_secret: str = Field(
         default="",
         validation_alias=AliasChoices("ATS_WEBHOOK_SECRET",),

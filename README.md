@@ -630,6 +630,17 @@ SUPABASE_KEY=your-service-role-key
 OBJECT_STORE_BACKEND=local
 OBJECT_STORE_BUCKET=interview-artifacts
 OBJECT_STORE_DIR=data/objects
+
+# ATS integration. Inbound is a signed webhook that creates an assignment;
+# outbound posts the hiring decision back. Outbound is off until a URL is set,
+# and refuses to send at all without its own secret -- an unsigned webhook is
+# indistinguishable from anyone who learned the URL.
+#
+# Deliberately separate secrets: one key in both directions would let a
+# compromised receiver forge requests back into this service.
+ATS_WEBHOOK_SECRET=the-key-your-ats-signs-inbound-requests-with
+ATS_OUTBOUND_URL=
+ATS_OUTBOUND_SECRET=
 ```
 
 ---

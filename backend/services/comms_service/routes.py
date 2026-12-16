@@ -522,7 +522,26 @@ async def record_decision(
         else:
             email_result = {"status": "skipped", "reason": "no email or verdict not emailable"}
 
-    return {"decision": decision, "email": email_result}
+    # Tell the ATS. After the decision is recorded and audited, never
+    # before: a webhook that fails must not lose the verdict, and one that
+    # succeeds against an unsaved decision is worse still.
+    from services.ats_service import outbound
+
+    assessment_for_ats = await repo.get(ASSESSMENTS, att["assessment_id"])
+    candidate_email_for_ats = None
+    if att.get("candidate_user_id"):
+        cu = await repo.get(USERS, att["candidate_user_id"])
+        candidate_email_for_ats = cu.get("email") if cu else None
+
+    ats_result = await outbound.send_decision(
+        attempt=att,
+        decision=decision,
+        assessment_title=(assessment_for_ats or {}).get("title", "Assessment"),
+        candidate_email=candidate_email_for_ats,
+        overall_score=(att.get("scoring") or {}).get("overall_score"),
+    )
+
+    return {"decision": decision, "email": email_result, "ats": ats_result}
 
 
 @router.post("/review")
