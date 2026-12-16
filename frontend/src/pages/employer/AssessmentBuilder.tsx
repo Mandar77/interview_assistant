@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Library, Plus, Save, Sparkles, Upload } from "lucide-react";
+import { Archive, ArrowLeft, Library, Plus, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import {
   assessmentApi,
   type Assessment,
@@ -177,6 +177,26 @@ export default function AssessmentBuilder() {
     patch({ sections: [...assessment.sections, { id: uid(), title: "Multiple Choice", questions: [question] }] });
   };
 
+  const remove = async () => {
+    if (!assessment) return;
+    // One confirm, naming the thing. The server refuses outright once anyone
+    // has been assigned it, so the dangerous case cannot get this far -- this
+    // guards against the ordinary slip of deleting the wrong draft.
+    if (!confirm(`Delete "${assessment.title}"? This cannot be undone.`)) return;
+    setBusy("Deleting…");
+    try {
+      await assessmentApi.remove(assessment.id);
+      navigate("/employer");
+    } catch (e: any) {
+      // The 409 explains that candidates are attached and points at
+      // archiving. Surfacing the server's own sentence beats inventing a
+      // vaguer one here.
+      alert(e?.response?.data?.detail || "Could not delete this assessment.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   const resend = async (assignment: Assignment) => {
     if (!assessment) return;
     setResending(assignment.id);
@@ -311,10 +331,33 @@ export default function AssessmentBuilder() {
             <Button variant="ghost" size="sm" onClick={saveTemplate} leftIcon={<Save size={15} />}>
               Save as template
             </Button>
-            {!published && (
-              <Button size="sm" onClick={() => patch({ status: "published" })} disabled={totalQuestions === 0} leftIcon={<Upload size={15} />}>
-                Publish
+            {published ? (
+              /* Archiving is the lifecycle for an assessment in use, and the
+                 delete route refuses one with candidates attached. Offering
+                 Archive here rather than a Delete that will be refused. */
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => patch({ status: "archived" })}
+                leftIcon={<Archive size={15} />}
+              >
+                Archive
               </Button>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={remove}
+                  loading={busy === "Deleting…"}
+                  leftIcon={<Trash2 size={15} />}
+                >
+                  Delete
+                </Button>
+                <Button size="sm" onClick={() => patch({ status: "published" })} disabled={totalQuestions === 0} leftIcon={<Upload size={15} />}>
+                  Publish
+                </Button>
+              </>
             )}
           </div>
         </div>
