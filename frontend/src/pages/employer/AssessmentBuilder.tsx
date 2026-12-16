@@ -15,8 +15,19 @@ import {
   type Assessment,
   type AssessmentPermissions,
   type AssessmentQuestion,
+  type Assignment,
 } from "../../api/platform";
-import { Badge, Button, Card, Input, Label, PageLoader, Select, Textarea } from "../../ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Label,
+  PageLoader,
+  SectionTitle,
+  Select,
+  Textarea,
+} from "../../ui";
 import QuestionBank from "./QuestionBank";
 import ThemeToggle from "../../theme/ThemeToggle";
 
@@ -42,6 +53,22 @@ const PERMISSION_LABELS: { key: keyof AssessmentPermissions; label: string; hint
 const uid = () => Math.random().toString(36).slice(2, 10);
 const STATUS_TONE = { draft: "neutral", published: "success", archived: "warning" } as const;
 
+/**
+ * What each invite outcome means, in words an employer can act on.
+ *
+ * `logged` is deliberately not styled as success. It means no SMTP is
+ * configured, so the invite was written to a server log and the candidate
+ * received nothing -- reading that as "sent" is how someone waits a week for
+ * a reply to an email that never left.
+ */
+const INVITE_READING: Record<string, { tone: "success" | "warning" | "error" | "neutral"; text: string }> = {
+  sent: { tone: "success", text: "Emailed" },
+  logged: { tone: "warning", text: "Not delivered — no mail server configured" },
+  no_account: { tone: "warning", text: "No account yet — not told" },
+  failed: { tone: "error", text: "Email failed" },
+  not_sent: { tone: "neutral", text: "No invite sent" },
+};
+
 export default function AssessmentBuilder() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -52,6 +79,13 @@ export default function AssessmentBuilder() {
   // Which section a bank question is going into. An empty string means
   // "a new one", which is what an empty assessment needs.
   const [bankTarget, setBankTarget] = useState<string | null>(null);
+  // Who has been assigned this, and whether anyone actually told them.
+  // invite_status was persisted for exactly this and then only ever shown in
+  // an alert that the employer dismissed -- which is not "they can see weeks
+  // later which candidates were never reached", it is a sentence that
+  // appeared once.
+  const [assigned, setAssigned] = useState<Assignment[]>([]);
+  const [resending, setResending] = useState<string | null>(null);
 
   const [jd, setJd] = useState("");
   const [interviewType, setInterviewType] = useState("technical");
@@ -63,6 +97,7 @@ export default function AssessmentBuilder() {
   const load = useCallback(() => {
     if (!id) return;
     assessmentApi.get(id).then(setAssessment);
+    assessmentApi.assignments(id).then(setAssigned).catch(() => setAssigned([]));
   }, [id]);
   useEffect(load, [load]);
 
@@ -142,6 +177,34 @@ export default function AssessmentBuilder() {
     patch({ sections: [...assessment.sections, { id: uid(), title: "Multiple Choice", questions: [question] }] });
   };
 
+  const resend = async (assignment: Assignment) => {
+    if (!assessment) return;
+    setResending(assignment.id);
+    try {
+      const { invite_status } = await assessmentApi.resendInvite(
+        assessment.id,
+        assignment.id,
+      );
+      // Update in place rather than refetching: the row the employer is
+      // looking at should change, and a list that reorders under the cursor
+      // is its own small cruelty.
+      setAssigned((rows) =>
+        rows.map((r) => (r.id === assignment.id ? { ...r, invite_status } : r)),
+      );
+      if (invite_status === "no_account") {
+        alert(
+          `${assignment.candidate_username} still has no account, so there is ` +
+            "no address to send to. They will see the assessment when they sign " +
+            "up with that username.",
+        );
+      }
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Could not resend the invite.");
+    } finally {
+      setResending(null);
+    }
+  };
+
   const assign = async () => {
     const list = usernames.split(/[,\s]+/).map((u) => u.trim()).filter(Boolean);
     if (!list.length) return;
@@ -149,6 +212,7 @@ export default function AssessmentBuilder() {
     try {
       const created = await assessmentApi.assign(assessment.id, list);
       setUsernames("");
+      assessmentApi.assignments(assessment.id).then(setAssigned).catch(() => {});
 
       // "Assigned to 3 candidates" used to be the whole message, and nothing
       // emailed anybody -- so an employer believed three people had been
@@ -629,6 +693,48 @@ export default function AssessmentBuilder() {
                   <Button className="mt-3 w-full" onClick={assign} loading={busy === "Assigning…"}>
                     Assign
                   </Button>
+
+                  {assigned.length > 0 && (
+                    <div className="mt-5 border-t border-[var(--border)] pt-4">
+                      <SectionTitle>Assigned</SectionTitle>
+                      <ul className="mt-2 space-y-2">
+                        {assigned.map((a) => {
+                          const reading =
+                            INVITE_READING[a.invite_status ?? "not_sent"] ??
+                            INVITE_READING.not_sent;
+                          const reachable = a.invite_status !== "sent";
+                          return (
+                            <li
+                              key={a.id}
+                              className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-[var(--border)] px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-sm text-[var(--text)]">
+                                  {a.candidate_username}
+                                </p>
+                                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                                  {reading.text}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <Badge tone={reading.tone}>{a.status}</Badge>
+                                {reachable && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    loading={resending === a.id}
+                                    onClick={() => resend(a)}
+                                  >
+                                    Resend
+                                  </Button>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
                 </>
               )}
             </div>

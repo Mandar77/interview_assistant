@@ -23,12 +23,19 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 
-const { get, update } = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }));
+const { get, update, assignments, resendInvite } = vi.hoisted(() => ({
+  get: vi.fn(),
+  update: vi.fn(),
+  assignments: vi.fn(),
+  resendInvite: vi.fn(),
+}));
 
 vi.mock("../../api/platform", () => ({
   assessmentApi: {
     get,
     update,
+    assignments,
+    resendInvite,
     assign: vi.fn(),
     generateFromJd: vi.fn(),
     saveAsTemplate: vi.fn(),
@@ -81,6 +88,8 @@ beforeEach(() => {
   get.mockReset();
   update.mockReset();
   get.mockResolvedValue(assessment());
+  assignments.mockResolvedValue([]);
+  resendInvite.mockReset();
   update.mockImplementation((_id: string, body: Record<string, unknown>) =>
     Promise.resolve({ ...assessment(), ...body }),
   );
@@ -146,5 +155,69 @@ describe("accessibility", () => {
     });
     const violations = results.violations.map((v) => `${v.id}: ${v.nodes.length}`);
     expect(violations, violations.join(" | ")).toEqual([]);
+  });
+});
+
+describe("who has been assigned, and whether anyone told them", () => {
+  function assignment(over: Record<string, unknown> = {}) {
+    return {
+      id: "ag-1",
+      assessment_id: "as-1",
+      org_id: "org-1",
+      candidate_username: "alice",
+      status: "invited",
+      invited_at: "2026-12-15T10:00:00+00:00",
+      invite_status: "sent",
+      ...over,
+    };
+  }
+
+  it("says plainly when a candidate was never told", async () => {
+    // The reason invite_status is persisted at all. Before this panel it was
+    // written to the database and shown once, in an alert -- which is not an
+    // employer being able to see it later.
+    get.mockResolvedValue({ ...assessment(), status: "published" });
+    assignments.mockResolvedValue([assignment({ invite_status: "no_account" })]);
+    renderBuilder();
+
+    expect(await screen.findByText(/No account yet/i)).toBeInTheDocument();
+  });
+
+  it("does not read a logged invite as a delivered one", async () => {
+    // With no SMTP configured the mailer writes to a log and nobody receives
+    // anything. Calling that "Emailed" is how someone waits a week for a
+    // reply to a message that never left.
+    get.mockResolvedValue({ ...assessment(), status: "published" });
+    assignments.mockResolvedValue([assignment({ invite_status: "logged" })]);
+    renderBuilder();
+
+    expect(await screen.findByText(/no mail server configured/i)).toBeInTheDocument();
+    expect(screen.queryByText("Emailed")).not.toBeInTheDocument();
+  });
+
+  it("offers a resend to whoever was not reached, and not to whoever was", async () => {
+    get.mockResolvedValue({ ...assessment(), status: "published" });
+    assignments.mockResolvedValue([
+      assignment({ id: "ag-1", candidate_username: "reached", invite_status: "sent" }),
+      assignment({ id: "ag-2", candidate_username: "missed", invite_status: "no_account" }),
+    ]);
+    renderBuilder();
+
+    await screen.findByText("missed");
+    expect(screen.getAllByRole("button", { name: /Resend/i })).toHaveLength(1);
+  });
+
+  it("updates the row in place when the resend lands", async () => {
+    get.mockResolvedValue({ ...assessment(), status: "published" });
+    assignments.mockResolvedValue([assignment({ invite_status: "no_account" })]);
+    resendInvite.mockResolvedValue({ invite_status: "sent" });
+    const user = userEvent.setup();
+    renderBuilder();
+
+    await user.click(await screen.findByRole("button", { name: /Resend/i }));
+
+    await waitFor(() => expect(screen.getByText("Emailed")).toBeInTheDocument());
+    expect(resendInvite).toHaveBeenCalledWith("as-1", "ag-1");
+    expect(screen.queryByText(/No account yet/i)).not.toBeInTheDocument();
   });
 });
