@@ -13,8 +13,16 @@ import { expect, type Page } from "@playwright/test";
 
 export const PASSWORD = "correct-horse-battery-staple";
 
-/** A suffix unique to this process, so two runs never share an account. */
-export const RUN = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+/**
+ * A suffix unique to this process, so two runs never share an account.
+ *
+ * crypto.randomUUID rather than Math.random: nothing security-relevant rests
+ * on this -- it only keeps test accounts apart -- but CodeQL flags
+ * Math.random as js/insecure-randomness, and an alert that can be deleted in
+ * one line should be deleted rather than argued with. The argument costs more
+ * than the fix, every time anyone reads the report.
+ */
+export const RUN = globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 
 export interface Identity {
   email: string;
