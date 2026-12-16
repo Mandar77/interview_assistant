@@ -33,5 +33,9 @@
 
     "types": ["vite/client"]
   },
-  "include": ["src"]
+  // e2e/ and the Playwright config are included deliberately. They were
+  // outside this gate when first written, which means a broken spec would
+  // have surfaced only when the browser tests ran -- and a test file that
+  // does not compile is a test that is not running.
+  "include": ["src", "e2e", "playwright.config.ts"]
 }

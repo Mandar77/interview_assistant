@@ -369,6 +369,78 @@ jobs:
         working-directory: frontend
         run: node scripts/check-csp-hash.mjs
 
+  # The browser half. Everything above this runs with the UI mocked or the API
+  # called directly, and the defects this project actually shipped lived in
+  # between: a question type with no render branch, an Assign button wired to
+  # nothing, a camera switch the page never read. All of them passed every
+  # backend test and every jsdom test, because neither one loads the real app
+  # and points it at a real server.
+  #
+  # Chromium only, one worker, and a handful of tests. This is a wiring check,
+  # not a cross-browser matrix -- the budget it earns is small and the question
+  # it answers is "did anyone connect this to anything".
+  e2e:
+    name: End-to-end (browser)
+    runs-on: ubuntu-latest
+    env:
+      # Same fake provider the backend job uses: real code paths, no model, no
+      # network, nothing to rate limit.
+      LLM_PROVIDER: fake
+      STT_PROVIDER: groq
+      EXEC_PROVIDER: disabled
+      STORAGE_BACKEND: json
+      OBJECT_STORE_BACKEND: local
+      JWT_SECRET_KEY: ci-only-not-a-real-secret
+      E2E_PYTHON: python
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.ci.txt
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.ci.txt
+          python -m spacy download en_core_web_sm
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # --with-deps pulls the system libraries headless Chromium needs on a
+      # bare runner. Without them the browser fails to launch and the error
+      # names a missing .so rather than anything about the tests.
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      # Playwright starts both servers itself; see webServer in
+      # playwright.config.ts.
+      - name: Run browser tests
+        working-directory: frontend
+        run: npm run test:e2e
+
+      # Only on failure, and only for a week: a trace is a full recording of
+      # the run and the point of keeping one is to read it the same day.
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results/
+          retention-days: 7
+
   container:
     name: Container (build + scan)
     runs-on: ubuntu-latest
