@@ -90,6 +90,12 @@ def auth(tok):
     return {"Authorization": f"Bearer {tok}"}
 
 
+def me_org(tok):
+    r = client.get("/api/v1/auth/me", headers=auth(tok))
+    assert r.status_code == 200, r.text
+    return r.json()["org_id"]
+
+
 def published_assessment(emp):
     r = client.post("/api/v1/assessments", headers=auth(emp),
                     json={"title": f"Invite test {RUN}", "role_title": "Engineer"})
@@ -229,6 +235,82 @@ def test_the_manual_resend_uses_the_same_path():
           (body.get("email") or {}).get("status") == "logged", repr(body))
 
 
+def test_deleting_an_assessment_nobody_has_been_given_is_allowed():
+    emp, _ = signup("emp-h", role="employer_admin", org=f"Org Inv H {RUN}")
+    aid = published_assessment(emp)
+
+    r = client.delete(f"/api/v1/assessments/{aid}", headers=auth(emp))
+    check("an unused assessment deletes", r.status_code == 200, r.text[:160])
+
+
+def test_deleting_an_assigned_assessment_is_refused():
+    """It used to delete the row and nothing else.
+
+    The assignment and any attempts kept pointing at an id that no longer
+    resolved: the candidate's workspace showed a card titled "Assessment",
+    and the recruiter panel loaded an attempt whose questions and scorecard
+    criteria had both vanished. Nothing in the UI called this route, so the
+    orphaning was only reachable by API -- which is not the same as safe.
+    """
+    emp, _ = signup("emp-i", role="employer_admin", org=f"Org Inv I {RUN}")
+    _, cand = signup("cand-i")
+    aid = published_assessment(emp)
+
+    original = mailer.send_email
+    mailer.send_email = lambda to, s, b: {"status": "logged"}
+    try:
+        assign(emp, aid, [cand])
+    finally:
+        mailer.send_email = original
+
+    r = client.delete(f"/api/v1/assessments/{aid}", headers=auth(emp))
+    check("deleting an assigned assessment is refused", r.status_code == 409,
+          f"got {r.status_code}")
+    check("the refusal says how many are affected", "1 candidate" in r.text, r.text[:200])
+    check("and points at archiving instead", "rchive" in r.text, r.text[:200])
+
+    # The assessment survived, so the candidate's card still resolves.
+    r = client.get(f"/api/v1/assessments/{aid}", headers=auth(emp))
+    check("the assessment is still there", r.status_code == 200, f"got {r.status_code}")
+
+    r = client.get("/api/v1/workspace/my-assignments",
+                   headers=auth(signup("cand-i2")[0]))
+    check("and listing assignments still works", r.status_code == 200, r.text[:120])
+
+
+def test_an_assessment_with_attempts_is_protected_even_with_no_assignment():
+    """Both halves of the guard, not just the one the happy path reaches.
+
+    Every attempt today is created from an assignment, so checking
+    assignments alone happens to cover it -- which is why removing the
+    attempts check left the previous tests green. The record worth protecting
+    is the attempt: it is the candidate's work. If anything ever deletes an
+    assignment while its attempt remains, the assessment behind that attempt
+    still must not vanish.
+    """
+    import asyncio
+
+    from db import get_repository
+
+    emp, _ = signup("emp-j", role="employer_admin", org=f"Org Inv J {RUN}")
+    aid = published_assessment(emp)
+    org_id = me_org(emp)
+
+    asyncio.run(get_repository().insert("attempts", {
+        "id": f"att-orphan-{RUN}",
+        "assessment_id": aid,
+        "assignment_id": f"gone-{RUN}",
+        "candidate_user_id": f"someone-{RUN}",
+        "org_id": org_id,
+        "status": "submitted",
+    }))
+
+    r = client.delete(f"/api/v1/assessments/{aid}", headers=auth(emp))
+    check("an assessment with an attempt and no assignment is still protected",
+          r.status_code == 409, f"got {r.status_code}: {r.text[:140]}")
+    check("the refusal counts the attempt", "1 attempt" in r.text, r.text[:200])
+
+
 def test_an_employer_cannot_invite_into_another_org():
     emp_a, _ = signup("emp-f", role="employer_admin", org=f"Org Inv F {RUN}")
     emp_b, _ = signup("emp-g", role="employer_admin", org=f"Org Inv G {RUN}")
@@ -253,6 +335,9 @@ if __name__ == "__main__":
     test_a_mixed_batch_distinguishes_who_was_reached()
     test_a_refused_smtp_server_is_not_reported_as_delivered()
     test_the_manual_resend_uses_the_same_path()
+    test_deleting_an_assessment_nobody_has_been_given_is_allowed()
+    test_deleting_an_assigned_assessment_is_refused()
+    test_an_assessment_with_attempts_is_protected_even_with_no_assignment()
     test_an_employer_cannot_invite_into_another_org()
 
     report_unrun(globals(), _ran)
