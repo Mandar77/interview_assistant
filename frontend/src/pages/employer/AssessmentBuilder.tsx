@@ -284,18 +284,29 @@ export default function AssessmentBuilder() {
                 className="font-mono text-sm"
               />
               <div className="flex flex-wrap items-center gap-2">
-                <Select value={interviewType} onChange={(e) => setInterviewType(e.target.value)} className="w-auto">
+                <Select
+                  aria-label="Interview type for generated questions"
+                  value={interviewType}
+                  onChange={(e) => setInterviewType(e.target.value)}
+                  className="w-auto"
+                >
                   <option value="technical">Technical</option>
                   <option value="oa">Coding (OA)</option>
                   <option value="system_design">System Design</option>
                   <option value="behavioral">Behavioral</option>
                 </Select>
-                <Select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className="w-auto">
+                <Select
+                  aria-label="Difficulty for generated questions"
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(e.target.value)}
+                  className="w-auto"
+                >
                   <option value="easy">Easy</option>
                   <option value="medium">Medium</option>
                   <option value="hard">Hard</option>
                 </Select>
                 <Input
+                  aria-label="How many questions to generate"
                   type="number"
                   min={1}
                   max={10}
@@ -438,6 +449,13 @@ export default function AssessmentBuilder() {
                 return (
                   <button
                     key={key}
+                    // Without this the label is readable and the state is
+                    // not: a screen reader announced "Block tab switching"
+                    // identically whether proctoring was on or off. The
+                    // colour of the pill was the only indication, which is
+                    // not an indication. QuestionBank and the recruiter
+                    // ratings already do this; this panel did not.
+                    aria-pressed={on}
                     onClick={() => togglePermission(key)}
                     className="flex w-full items-center justify-between px-5 py-3 text-left transition-colors hover:bg-[var(--surface-2)]"
                   >
@@ -473,6 +491,10 @@ export default function AssessmentBuilder() {
             </div>
             <div className="px-5 py-4">
               <button
+                // Same reasoning as the defence switch below: the state goes
+                // on the focusable control, not on a decorative pill inside
+                // it carrying a duplicate name.
+                aria-pressed={!!assessment.permissions.allow_ai_assistant}
                 onClick={enableAssistant}
                 className="flex w-full items-center justify-between text-left"
               >
@@ -485,9 +507,7 @@ export default function AssessmentBuilder() {
                   </p>
                 </div>
                 <span
-                  role="switch"
-                  aria-checked={!!assessment.permissions.allow_ai_assistant}
-                  aria-label="Allow the in-IDE assistant"
+                  aria-hidden="true"
                   className={`relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)] transition-colors ${
                     assessment.permissions.allow_ai_assistant
                       ? "bg-[var(--accent)]"
@@ -529,6 +549,12 @@ export default function AssessmentBuilder() {
                   stage they cannot turn off when it does not suit them. */}
               <div className="mt-4 border-t border-[var(--border)] pt-4">
                 <button
+                  // The state belongs on the control that is actually
+                  // focusable. It used to sit on the decorative pill below
+                  // as role="switch" + aria-checked, which nested one
+                  // interactive control inside another and announced the
+                  // same name twice.
+                  aria-pressed={!!assessment.permissions.require_code_defence}
                   onClick={() => togglePermission("require_code_defence")}
                   className="flex w-full items-center justify-between text-left"
                 >
@@ -541,9 +567,9 @@ export default function AssessmentBuilder() {
                     </p>
                   </div>
                   <span
-                    role="switch"
-                    aria-checked={!!assessment.permissions.require_code_defence}
-                    aria-label="Ask them to explain their code"
+                    // Purely the picture of the switch now; the button above
+                    // carries the role, the name and the state.
+                    aria-hidden="true"
                     className={`relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)] transition-colors ${
                       assessment.permissions.require_code_defence
                         ? "bg-[var(--accent)]"
