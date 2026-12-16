@@ -23,11 +23,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 
-const { get, update, assignments, resendInvite } = vi.hoisted(() => ({
+const { get, update, assignments, resendInvite, remove, navigate } = vi.hoisted(() => ({
   get: vi.fn(),
   update: vi.fn(),
   assignments: vi.fn(),
   resendInvite: vi.fn(),
+  remove: vi.fn(),
+  navigate: vi.fn(),
 }));
 
 vi.mock("../../api/platform", () => ({
@@ -36,6 +38,7 @@ vi.mock("../../api/platform", () => ({
     update,
     assignments,
     resendInvite,
+    remove,
     assign: vi.fn(),
     generateFromJd: vi.fn(),
     saveAsTemplate: vi.fn(),
@@ -46,7 +49,7 @@ vi.mock("../../api/platform", () => ({
 
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
-  return { ...actual, useParams: () => ({ id: "as-1" }), useNavigate: () => vi.fn() };
+  return { ...actual, useParams: () => ({ id: "as-1" }), useNavigate: () => navigate };
 });
 
 import AssessmentBuilder from "./AssessmentBuilder";
@@ -90,6 +93,8 @@ beforeEach(() => {
   get.mockResolvedValue(assessment());
   assignments.mockResolvedValue([]);
   resendInvite.mockReset();
+  remove.mockReset();
+  navigate.mockReset();
   update.mockImplementation((_id: string, body: Record<string, unknown>) =>
     Promise.resolve({ ...assessment(), ...body }),
   );
@@ -219,5 +224,62 @@ describe("who has been assigned, and whether anyone told them", () => {
     await waitFor(() => expect(screen.getByText("Emailed")).toBeInTheDocument());
     expect(resendInvite).toHaveBeenCalledWith("as-1", "ag-1");
     expect(screen.queryByText(/No account yet/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("deleting a draft", () => {
+  it("asks before deleting, and does nothing if refused", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+    renderBuilder();
+    await screen.findByText("Backend Screen");
+
+    await user.click(screen.getByRole("button", { name: /Delete/i }));
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("deletes and returns to the list once confirmed", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    remove.mockResolvedValue({ deleted: true });
+    const user = userEvent.setup();
+    renderBuilder();
+    await screen.findByText("Backend Screen");
+
+    await user.click(screen.getByRole("button", { name: /Delete/i }));
+
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("as-1"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/employer"));
+  });
+
+  it("shows the server's own refusal rather than inventing one", async () => {
+    // The 409 explains that candidates are attached and points at archiving.
+    // A generic "could not delete" would lose the only actionable part.
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const alerted = vi.spyOn(window, "alert").mockImplementation(() => {});
+    remove.mockRejectedValue({
+      response: { data: { detail: "…has been assigned to 2 candidate(s)… Archive it instead…" } },
+    });
+    const user = userEvent.setup();
+    renderBuilder();
+    await screen.findByText("Backend Screen");
+
+    await user.click(screen.getByRole("button", { name: /Delete/i }));
+
+    await waitFor(() => expect(alerted).toHaveBeenCalled());
+    expect(String(alerted.mock.calls[0][0])).toMatch(/Archive it instead/);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("offers Archive instead of Delete once published", async () => {
+    // Deleting a published assessment is refused by the server, so offering
+    // the button is offering a dead end.
+    get.mockResolvedValue({ ...assessment(), status: "published" });
+    renderBuilder();
+    await screen.findByText("Backend Screen");
+
+    expect(screen.getByRole("button", { name: /Archive/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete/i })).not.toBeInTheDocument();
   });
 });
