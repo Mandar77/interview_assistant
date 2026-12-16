@@ -82,6 +82,7 @@ class MasterTestRunner:
             TestSuite("Answer recordings", "test_answer_recordings.py", 240),
             TestSuite("Assignment invites", "test_assignment_invites.py", 180),
             TestSuite("Atomic write", "test_atomic_write.py", 120),
+            TestSuite("ATS outbound", "test_ats_outbound.py", 120),
         ]
 
         # Integration scripts that drive a LIVE stack. They are not in CI
