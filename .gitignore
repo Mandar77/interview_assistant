@@ -97,3 +97,9 @@ dist-ssr
 # every suite run, so they dirty the tree without carrying information.
 backend/tests/test_results/
 backend/test_results/
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/
