@@ -102,3 +102,53 @@ def schedule_email(candidate_name: str, start_time: str, link: Optional[str]) ->
         + "Looking forward to speaking with you!\n"
     )
     return subject, body
+
+
+#: What happened to one candidate's invite. Stored on the assignment, so an
+#: employer can see weeks later who was never actually reached.
+INVITE_SENT = "sent"           # handed to an SMTP server
+INVITE_LOGGED = "logged"       # no SMTP configured; written to the log instead
+INVITE_NO_ACCOUNT = "no_account"   # assigned a username nobody has registered
+INVITE_FAILED = "failed"       # SMTP was configured and refused it
+
+#: Every value the field can hold, so a reader does not have to grep for them.
+INVITE_STATUSES = (INVITE_SENT, INVITE_LOGGED, INVITE_NO_ACCOUNT, INVITE_FAILED)
+
+
+def assessment_invite_link(base_url: str, assignment_id: Optional[str] = None) -> str:
+    """Where the invite points. The assignment id lets the workspace open it."""
+    base = (base_url or "").rstrip("/")
+    return f"{base}/workspace?assignment={assignment_id}" if assignment_id else f"{base}/workspace"
+
+
+def send_assessment_invite(
+    *,
+    candidate_email: Optional[str],
+    candidate_name: str,
+    assessment_title: str,
+    base_url: str,
+    assignment_id: Optional[str] = None,
+) -> dict:
+    """Invite one candidate to an assessment, and say what became of it.
+
+    Shared by POST /assessments/{id}/assign and POST /recruiter/send-invite.
+    Writing it twice is how the two would drift -- and the reason this exists
+    at all is that assigning a candidate used to send nothing, while the route
+    that did send had no caller.
+
+    A candidate with no account cannot be emailed. That is reported as
+    `no_account` rather than swallowed: "assigned" and "told" are different
+    things, and the employer is the only one who can fix the difference.
+    """
+    link = assessment_invite_link(base_url, assignment_id)
+    if not candidate_email:
+        return {"status": INVITE_NO_ACCOUNT, "link": link}
+
+    subject, body = invite_email(candidate_name, assessment_title, link)
+    result = send_email(candidate_email, subject, body) or {}
+    status = result.get("status")
+    if status == "logged":
+        return {"status": INVITE_LOGGED, "link": link}
+    if status in ("sent", "ok", "delivered"):
+        return {"status": INVITE_SENT, "link": link}
+    return {"status": INVITE_FAILED, "link": link}

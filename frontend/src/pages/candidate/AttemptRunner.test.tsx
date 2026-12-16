@@ -259,6 +259,96 @@ describe("resuming", () => {
   });
 });
 
+describe("a system design question", () => {
+  /**
+   * These used to render the same five-row box as everything else, captioned
+   * "Type your answer…", which tells a candidate nothing about an answer that
+   * is graded on architecture, scalability reasoning and trade-offs — and
+   * scores 0-19 when none of that reasoning is present.
+   *
+   * There is a DiagramCanvas in this codebase and it is deliberately not used
+   * here: it is a cross-origin excalidraw.com iframe that cannot read its own
+   * pixels, the grader scores the written answer rather than a picture, and a
+   * third-party collaborative board inside a proctored attempt is somewhere
+   * to paste a prepared design.
+   */
+  function designAssessment() {
+    return startResponse({
+      assessment: {
+        ...ASSESSMENT,
+        sections: [
+          {
+            ...ASSESSMENT.sections[0],
+            questions: [
+              {
+                id: "q1",
+                type: "system_design",
+                prompt: "Design a URL shortener.",
+                expected_duration_mins: 20,
+              },
+            ],
+          },
+        ],
+      },
+    });
+  }
+
+  /** The shared begin() waits on the default fixture's prompt, not this one. */
+  async function beginDesign(user: ReturnType<typeof userEvent.setup>) {
+    render(<AttemptRunner />);
+    await user.click(screen.getByRole("button", { name: /begin assessment/i }));
+    await screen.findByText("Design a URL shortener.");
+  }
+
+  it("says what the answer is actually graded on", async () => {
+    startAttempt.mockResolvedValue(designAssessment());
+    const user = userEvent.setup();
+    await beginDesign(user);
+
+    expect(screen.getByText(/architecture quality, scalability reasoning/i)).toBeInTheDocument();
+    expect(screen.getByText(/say why as well as what/i)).toBeInTheDocument();
+  });
+
+  it("gives it room to write rather than five rows", async () => {
+    startAttempt.mockResolvedValue(designAssessment());
+    const user = userEvent.setup();
+    await beginDesign(user);
+
+    const box = screen.getByRole("textbox");
+    expect(Number(box.getAttribute("rows"))).toBeGreaterThan(5);
+  });
+
+  it("does not embed the diagram canvas in a proctored attempt", async () => {
+    startAttempt.mockResolvedValue(designAssessment());
+    const user = userEvent.setup();
+    await beginDesign(user);
+
+    // Asserting the absence on purpose: the canvas is an external iframe and
+    // putting one here would be both ungraded and an integrity hole.
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(screen.queryByTestId("canvas")).not.toBeInTheDocument();
+  });
+
+  it("still submits what was typed", async () => {
+    startAttempt.mockResolvedValue(designAssessment());
+    submit.mockResolvedValue({ overall_score: 50 });
+    const user = userEvent.setup();
+    await beginDesign(user);
+
+    await user.type(screen.getByRole("textbox"), "Two services behind a cache.");
+    await user.click(screen.getByRole("button", { name: /submit assessment/i }));
+
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(submit.mock.calls[0][1]).toContainEqual(
+      expect.objectContaining({
+        question_id: "q1",
+        type: "system_design",
+        transcript: "Two services behind a cache.",
+      }),
+    );
+  });
+});
+
 describe("the code a candidate starts from", () => {
   /** The same assessment, with the coding question carrying starter code. */
   function withStarter(over: Record<string, unknown> = {}) {

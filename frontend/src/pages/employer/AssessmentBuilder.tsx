@@ -147,9 +147,32 @@ export default function AssessmentBuilder() {
     if (!list.length) return;
     setBusy("Assigning…");
     try {
-      await assessmentApi.assign(assessment.id, list);
+      const created = await assessmentApi.assign(assessment.id, list);
       setUsernames("");
-      alert(`Assigned to ${list.length} candidate(s).`);
+
+      // "Assigned to 3 candidates" used to be the whole message, and nothing
+      // emailed anybody -- so an employer believed three people had been
+      // invited while three people had no idea. The counts below are the
+      // point of the change: say who was actually reached.
+      const rows = Array.isArray(created) ? created : [];
+      const unreachable = rows.filter((a) => a.invite_status === "no_account");
+      const failed = rows.filter((a) => a.invite_status === "failed");
+      const notified = rows.length - unreachable.length - failed.length;
+
+      const parts = [`Assigned to ${rows.length} candidate(s).`];
+      if (notified) parts.push(`${notified} invited by email.`);
+      if (unreachable.length) {
+        parts.push(
+          `${unreachable.length} have no account yet (${unreachable
+            .map((a) => a.candidate_username)
+            .join(", ")}), so they have not been told — they will see the ` +
+            `assessment when they sign up with that username.`,
+        );
+      }
+      if (failed.length) {
+        parts.push(`${failed.length} could not be emailed; try Resend from the panel.`);
+      }
+      alert(parts.join(" "));
     } catch (e: any) {
       alert(e?.response?.data?.detail || "Assign failed.");
     } finally {

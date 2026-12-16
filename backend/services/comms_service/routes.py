@@ -33,7 +33,6 @@ from services.comms_service import blinding
 from services.comms_service import insights
 from services.comms_service import scorecards
 from services.comms_service.mailer import (
-    invite_email,
     result_email,
     send_email,
 )
@@ -638,11 +637,20 @@ async def send_invite(
     if not assessment or assessment.get("org_id") != user.org_id:
         raise HTTPException(status_code=404, detail="Assessment not found")
 
-    link = f"{settings.app_base_url}/workspace"
-    if req.assignment_id:
-        link = f"{settings.app_base_url}/workspace?assignment={req.assignment_id}"
-    subject, body = invite_email(req.candidate_name, assessment.get("title", "Assessment"), link)
-    result = send_email(req.candidate_email, subject, body)
+    # The same path assigning a candidate takes, rather than a second copy of
+    # it. This route is the manual re-send: assignment invites automatically
+    # now, and this is for the candidate who says they never got it.
+    from services.comms_service.mailer import send_assessment_invite
+
+    outcome = send_assessment_invite(
+        candidate_email=req.candidate_email,
+        candidate_name=req.candidate_name,
+        assessment_title=assessment.get("title", "Assessment"),
+        base_url=settings.app_base_url,
+        assignment_id=req.assignment_id,
+    )
+    link = outcome["link"]
+    result = {"status": outcome["status"]}
     # The assessment, not the address. An email address is the single most
     # personal thing this route touches, the log outlives the rows a deletion
     # request can reach, and `data_rights.py` already set the rule: an audit
