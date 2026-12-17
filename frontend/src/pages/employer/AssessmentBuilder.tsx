@@ -248,6 +248,28 @@ export default function AssessmentBuilder() {
     });
   };
 
+  const addLiveInterviewSection = () => {
+    const question: AssessmentQuestion = {
+      id: uid(),
+      type: "live_interview",
+      prompt: "Live interview with the team",
+      expected_duration_mins: 45,
+      // Manual: a person conducts this and scores it afterwards. The
+      // question's job inside the assessment is to tell the candidate when
+      // it is and how to join, which is the part nobody was being told.
+      scoring_mode: "manual",
+      max_score: 5,
+      skill_tags: [],
+      evaluation_criteria: [],
+    };
+    patch({
+      sections: [
+        ...assessment!.sections,
+        { id: uid(), title: "Live interview", questions: [question] },
+      ],
+    });
+  };
+
   const assign = async () => {
     const list = usernames.split(/[,\s]+/).map((u) => u.trim()).filter(Boolean);
     if (!list.length) return;
@@ -480,6 +502,14 @@ export default function AssessmentBuilder() {
                 leftIcon={<Plus size={15} />}
               >
                 Add file upload
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={addLiveInterviewSection}
+                leftIcon={<Plus size={15} />}
+              >
+                Add live interview
               </Button>
             </div>
           </div>

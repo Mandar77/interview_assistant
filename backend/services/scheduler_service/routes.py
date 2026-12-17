@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from db import get_repository
 from models.platform_schemas import InterviewSlot, PublicUser
-from services.auth_service.dependencies import get_employer_user
+from services.auth_service.dependencies import get_current_user, get_employer_user
 from services.comms_service.mailer import schedule_email, send_email
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,30 @@ async def create_slot(
 async def list_slots(user: PublicUser = Depends(get_employer_user)):
     docs = await get_repository().find(
         SLOTS, where={"org_id": user.org_id}, order_by="start_time", descending=False
+    )
+    return [InterviewSlot(**d) for d in docs]
+
+
+@router.get("/my-slots", response_model=List[InterviewSlot])
+async def my_slots(user: PublicUser = Depends(get_current_user)):
+    """The live interviews booked for the signed-in candidate.
+
+    Slots have always carried a start time, an interviewer and a meeting
+    link, and GET /slots is employer-only -- so an employer scheduled an
+    interview, a link was generated, and the person expected to join it had
+    no way to see any of it. The email is optional and off by default, which
+    left "we booked you an interview" as something nobody was told.
+
+    Scoped by username rather than by org: a candidate has no org, and the
+    slot names them. Cancelled slots are included deliberately -- "that
+    interview is no longer happening" is information the candidate needs
+    more than the absence of a row would give them.
+    """
+    docs = await get_repository().find(
+        SLOTS,
+        where={"candidate_username": user.username},
+        order_by="start_time",
+        descending=False,
     )
     return [InterviewSlot(**d) for d in docs]
 

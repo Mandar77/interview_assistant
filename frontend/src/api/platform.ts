@@ -878,7 +878,27 @@ export const cultureApi = {
   summary: () => api.get("/culture/summary").then((r) => r.data),
 };
 
+export interface InterviewSlot {
+  id: string;
+  org_id: string;
+  attempt_id?: string | null;
+  candidate_username: string;
+  interviewer?: string | null;
+  start_time: string;
+  end_time: string;
+  meeting_link?: string | null;
+  status: string;
+}
+
 export const schedulerApi = {
+  /**
+   * The live interviews booked for the signed-in candidate.
+   *
+   * Slots have always carried a time, an interviewer and a meeting link,
+   * and listing them was employer-only -- so the person expected to join
+   * the call could not see any of it.
+   */
+  mySlots: () => api.get<InterviewSlot[]>("/scheduler/my-slots").then((r) => r.data),
   createSlot: (body: {
     candidate_username: string;
     start_time: string;

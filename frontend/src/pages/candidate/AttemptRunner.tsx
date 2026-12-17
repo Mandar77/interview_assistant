@@ -33,6 +33,7 @@ import AttemptCodeWorkspace, {
 } from "../../components/AttemptCodeWorkspace";
 import AnswerRecorder from "../../components/AnswerRecorder";
 import AnswerFileUpload from "../../components/AnswerFileUpload";
+import LiveInterviewDetails from "../../components/LiveInterviewDetails";
 import AttemptDefence from "../../components/AttemptDefence";
 import { disposeRunner } from "../../lib/codeRunner";
 import { formatRemaining, useAttemptClock } from "../../hooks/useAttemptClock";
@@ -508,6 +509,13 @@ export default function AttemptRunner() {
                     className="text-sm"
                   />
                 </div>
+              ) : q.type === "live_interview" ? (
+                /* Not a scheduling UI -- the employer books the time, as
+                   they already could. This is the candidate's view of it,
+                   which did not exist: listing slots was employer-only, so
+                   the meeting link was generated for someone who could not
+                   see it. */
+                <LiveInterviewDetails questionPrompt={q.prompt} />
               ) : q.type === "file_upload" ? (
                 /* The other branch this codebase did not have. Nothing could
                    author a file_upload question until now, so nothing
