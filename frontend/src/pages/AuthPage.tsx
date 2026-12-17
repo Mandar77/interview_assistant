@@ -197,23 +197,44 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
               </div>
             )}
 
+            {/*
+              Every field carries an id and every Label an htmlFor. They did
+              not: Label and Input are siblings here rather than nested, so
+              without the pairing a screen reader announced each box as "edit
+              text" with no name at all — on the one form nobody can skip.
+              The primitives' own a11y tests pass, because they test the
+              primitives in isolation and the association is the caller's job.
+            */}
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <Label>Email</Label>
-                <Input
-                  type="email"
-                  placeholder="you@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required={mode === "signup"}
-                  autoComplete="email"
-                />
-              </div>
+              {/*
+                Signup only. In login mode the field below already asks for
+                an email or a username and is bound to the same state, so
+                rendering this one as well put two boxes on the sign-in form
+                with the same placeholder, editing the same value, under
+                different labels — and the first of them typed="email", which
+                rejects the username the second one invites. Nothing tested
+                the sign-in form, so nothing noticed.
+              */}
+              {mode === "signup" && (
+                <div>
+                  <Label htmlFor="auth-email">Email</Label>
+                  <Input
+                    id="auth-email"
+                    type="email"
+                    placeholder="you@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    autoComplete="email"
+                  />
+                </div>
+              )}
 
               {mode === "signup" && (
                 <div>
-                  <Label>Username</Label>
+                  <Label htmlFor="auth-username">Username</Label>
                   <Input
+                    id="auth-username"
                     placeholder="janedoe"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -225,8 +246,9 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
 
               {mode === "signup" && role === "employer_admin" && !joining && (
                 <div>
-                  <Label>Organization</Label>
+                  <Label htmlFor="auth-org">Organization</Label>
                   <Input
+                    id="auth-org"
                     placeholder="Acme Inc."
                     value={orgName}
                     onChange={(e) => setOrgName(e.target.value)}
@@ -236,21 +258,26 @@ export default function AuthPage({ initialMode = "login" }: { initialMode?: Mode
               )}
 
               <div>
-                <Label>{mode === "login" ? "Email or username" : "Password"}</Label>
+                <Label htmlFor="auth-identifier">
+                  {mode === "login" ? "Email or username" : "Password"}
+                </Label>
                 <Input
+                  id="auth-identifier"
                   type={mode === "login" ? "text" : "password"}
-                  placeholder={mode === "login" ? "you@company.com" : "At least 8 characters"}
+                  placeholder={mode === "login" ? "you@company.com or janedoe" : "At least 8 characters"}
                   value={mode === "login" ? email : password}
                   onChange={(e) => (mode === "login" ? setEmail(e.target.value) : setPassword(e.target.value))}
                   required
+                  autoComplete={mode === "login" ? "username" : "new-password"}
                   minLength={mode === "login" ? undefined : 8}
                 />
               </div>
 
               {mode === "login" && (
                 <div>
-                  <Label>Password</Label>
+                  <Label htmlFor="auth-password">Password</Label>
                   <Input
+                    id="auth-password"
                     type="password"
                     placeholder="Your password"
                     value={password}

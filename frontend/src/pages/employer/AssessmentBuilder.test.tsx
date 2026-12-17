@@ -19,7 +19,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 
@@ -228,26 +228,62 @@ describe("who has been assigned, and whether anyone told them", () => {
 });
 
 describe("deleting a draft", () => {
-  it("asks before deleting, and does nothing if refused", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
+  /** Open the dialog and press the Delete inside it, not the toolbar one. */
+  async function confirmInDialog(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /^Delete$/i }));
+  }
+
+  it("asks in a real dialog rather than a native confirm", async () => {
+    // window.confirm cannot be styled, is dismissed by whichever of Enter
+    // and Escape the browser decides, and is the same box people click
+    // through a dozen times a day. Asserting it is NOT used is the point of
+    // the test: a regression here is silent and looks fine in a screenshot.
+    const confirmed = vi.spyOn(window, "confirm");
     const user = userEvent.setup();
     renderBuilder();
     await screen.findByText("Backend Screen");
 
-    await user.click(screen.getByRole("button", { name: /Delete/i }));
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(await screen.findByRole("dialog")).toHaveAccessibleName(
+      /Delete this assessment/i,
+    );
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("does nothing if the dialog is dismissed", async () => {
+    const user = userEvent.setup();
+    renderBuilder();
+    await screen.findByText("Backend Screen");
+
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    await user.click(await screen.findByRole("button", { name: /Keep it/i }));
 
     expect(remove).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it("names the assessment, so it cannot be the wrong one", async () => {
+    const user = userEvent.setup();
+    renderBuilder();
+    await screen.findByText("Backend Screen");
+
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Backend Screen")).toBeInTheDocument();
+  });
+
   it("deletes and returns to the list once confirmed", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     remove.mockResolvedValue({ deleted: true });
     const user = userEvent.setup();
     renderBuilder();
     await screen.findByText("Backend Screen");
 
-    await user.click(screen.getByRole("button", { name: /Delete/i }));
+    await confirmInDialog(user);
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith("as-1"));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/employer"));
@@ -256,7 +292,6 @@ describe("deleting a draft", () => {
   it("shows the server's own refusal rather than inventing one", async () => {
     // The 409 explains that candidates are attached and points at archiving.
     // A generic "could not delete" would lose the only actionable part.
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const alerted = vi.spyOn(window, "alert").mockImplementation(() => {});
     remove.mockRejectedValue({
       response: { data: { detail: "…has been assigned to 2 candidate(s)… Archive it instead…" } },
@@ -265,7 +300,7 @@ describe("deleting a draft", () => {
     renderBuilder();
     await screen.findByText("Backend Screen");
 
-    await user.click(screen.getByRole("button", { name: /Delete/i }));
+    await confirmInDialog(user);
 
     await waitFor(() => expect(alerted).toHaveBeenCalled());
     expect(String(alerted.mock.calls[0][0])).toMatch(/Archive it instead/);

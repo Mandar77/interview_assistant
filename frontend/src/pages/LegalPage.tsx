@@ -129,16 +129,20 @@ function Privacy() {
             working.
           </li>
           <li>
-            <b>Export everything</b> held about you as JSON:{" "}
+            <b>Export everything</b> held about you as JSON, and{" "}
+            <b>delete your account</b> and personal records, from{" "}
+            <Link to="/account" className="text-[var(--link)] underline underline-offset-2">
+              Account and data
+            </Link>{" "}
+            while signed in. The same two things are{" "}
             <code className="rounded-[var(--radius-control)] bg-[var(--surface-3)] px-1 py-0.5 text-xs">
               GET /api/v1/auth/me/export
-            </code>
-          </li>
-          <li>
-            <b>Delete your account</b> and personal records:{" "}
+            </code>{" "}
+            and{" "}
             <code className="rounded-[var(--radius-control)] bg-[var(--surface-3)] px-1 py-0.5 text-xs">
               DELETE /api/v1/auth/me
-            </code>
+            </code>{" "}
+            if you would rather call the API yourself.
           </li>
         </ul>
         <p>
