@@ -60,7 +60,7 @@ export default function RecordingPlayer({ attemptId, questionId }: Props) {
 
   if (state === "error") {
     return (
-      <p role="alert" className="mt-1 text-xs text-[var(--danger)]">
+      <p role="alert" className="mt-1 text-xs text-[var(--error)]">
         The recording could not be loaded.
       </p>
     );

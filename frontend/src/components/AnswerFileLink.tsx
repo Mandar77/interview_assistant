@@ -56,7 +56,7 @@ export default function AnswerFileLink({ attemptId, questionId, filename }: Prop
   }
   if (state === "error") {
     return (
-      <p role="alert" className="mt-1 text-xs text-[var(--danger)]">
+      <p role="alert" className="mt-1 text-xs text-[var(--error)]">
         The file could not be loaded.
       </p>
     );
