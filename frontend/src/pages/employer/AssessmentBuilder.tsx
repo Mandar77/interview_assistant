@@ -225,6 +225,29 @@ export default function AssessmentBuilder() {
     }
   };
 
+  const addFileUploadSection = () => {
+    const question: AssessmentQuestion = {
+      id: uid(),
+      type: "file_upload",
+      prompt: "Upload your take-home submission",
+      expected_duration_mins: 30,
+      // Manual, deliberately. Nothing here opens a PDF or runs a zip, and a
+      // number invented for a document nobody has read is worse than saying
+      // a human has not looked yet -- which is what "manual" already
+      // reports.
+      scoring_mode: "manual",
+      max_score: 5,
+      skill_tags: [],
+      evaluation_criteria: [],
+    };
+    patch({
+      sections: [
+        ...assessment!.sections,
+        { id: uid(), title: "File upload", questions: [question] },
+      ],
+    });
+  };
+
   const assign = async () => {
     const list = usernames.split(/[,\s]+/).map((u) => u.trim()).filter(Boolean);
     if (!list.length) return;
@@ -449,6 +472,14 @@ export default function AssessmentBuilder() {
               </Button>
               <Button variant="secondary" size="sm" onClick={addMcqSection} leftIcon={<Plus size={15} />}>
                 Add MCQ section
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={addFileUploadSection}
+                leftIcon={<Plus size={15} />}
+              >
+                Add file upload
               </Button>
             </div>
           </div>

@@ -517,6 +517,165 @@ def test_purging_a_recording_twice_is_not_an_error():
           run(rec.purge_object(row_id)) is False)
 
 
+PDF = b"%PDF-1.7\n" + b"x" * 64
+NOT_A_DOCUMENT = b"\x00\x01\x02 binary junk \xff\xfe"
+
+
+def upload_file(tok, attempt_id, question_id, payload=PDF, filename="answer.pdf"):
+    return client.post(
+        f"/api/v1/recordings/{attempt_id}/{question_id}/file",
+        headers=auth(tok),
+        files={"upload": (filename, payload, "application/pdf")},
+    )
+
+
+def test_a_candidate_can_upload_a_file_answer_and_get_it_back():
+    tok = signup("uploader")
+    uid = me(tok)["id"]
+    att = seed_attempt(candidate_id=uid, org_id=f"org-{RUN}")
+
+    r = upload_file(tok, att, "q1")
+    check("the upload succeeds", r.status_code == 200, r.text[:200])
+    body = r.json() if r.status_code == 200 else {}
+    check("it is recorded as a file, not audio", body.get("kind") == "file", repr(body))
+    check("the file_ref lives under the attempt",
+          str(body.get("file_ref", "")).startswith(f"attempts/{att}/files/"), repr(body))
+    check("the candidate's filename is kept for the reviewer",
+          body.get("filename") == "answer.pdf", repr(body.get("filename")))
+
+    r = playback(tok, att, "q1")
+    check("the bytes come back unchanged", r.content == PDF, f"{len(r.content)} bytes")
+    check("and it is offered as a download, not rendered",
+          "attachment" in (r.headers.get("Content-Disposition") or ""),
+          repr(r.headers.get("Content-Disposition")))
+
+
+def test_a_file_that_is_not_an_accepted_type_is_refused():
+    tok = signup("badfile")
+    att = seed_attempt(candidate_id=me(tok)["id"], org_id=f"org-{RUN}")
+    r = upload_file(tok, att, "q1", payload=NOT_A_DOCUMENT, filename="answer.pdf")
+    check("binary junk named .pdf is refused", r.status_code == 400,
+          f"got {r.status_code}: {r.text[:120]}")
+    check("nothing was stored", rows_for(att) == [], repr(rows_for(att)))
+
+
+def test_safe_filename_neutralises_a_header_forging_name():
+    """The name reaches Content-Disposition, where a newline or a quote is a
+    header-splitting primitive rather than an untidy download.
+
+    Asserted against safe_filename directly, because it cannot be reached
+    through this client: httpx percent-encodes a multipart filename, so a
+    newline arrives as "%0A" and the guard is never what stopped it. The
+    integration case below is still worth having -- it shows the header is
+    well-formed -- but it proves the transport, not this function, and a
+    mutation removing safe_filename left it green.
+    """
+    from utils.uploads import safe_filename
+
+    for nasty, why in [
+        ('evil"' + chr(10) + "X-Injected: yes", "newline and quote"),
+        ("a" + chr(13) + "b", "carriage return"),
+        ('say "hello"', "bare quotes"),
+        ("../../etc/passwd", "path traversal"),
+    ]:
+        cleaned = safe_filename(nasty)
+        check(f"safe_filename strips a {why}",
+              chr(10) not in cleaned and chr(13) not in cleaned and '"' not in cleaned
+              and "/" not in cleaned,
+              repr(cleaned))
+
+
+def test_the_download_header_is_well_formed():
+    """Belt to the above. Shows the header a reviewer's browser actually
+    receives, with the caveat that this client encodes the hostile parts."""
+    tok = signup("hdr")
+    uid = me(tok)["id"]
+    att = seed_attempt(candidate_id=uid, org_id=f"org-{RUN}")
+
+    nasty = 'evil"' + chr(10) + "X-Injected: yes"
+    r = upload_file(tok, att, "q1", filename=nasty)
+    check("the upload is accepted", r.status_code == 200, r.text[:160])
+
+    r = playback(tok, att, "q1")
+    disposition = r.headers.get("Content-Disposition") or ""
+    check("no newline survives into the header", chr(10) not in disposition, repr(disposition))
+    check("no stray quote survives either",
+          disposition.count('"') == 2, repr(disposition))
+    check("and no injected header appeared", r.headers.get("X-Injected") is None,
+          repr(r.headers.get("X-Injected")))
+
+
+def test_a_binary_with_a_text_header_is_not_mistaken_for_text():
+    """Plain text has no magic bytes, so it is the fallback -- which means
+    the whole file has to decode, not a prefix. A prefix check passes any
+    binary that happens to start with ASCII, and that file is then served
+    back to a reviewer as text/plain."""
+    tok = signup("asciihdr")
+    att = seed_attempt(candidate_id=me(tok)["id"], org_id=f"org-{RUN}")
+
+    sneaky = b"REPORT v1" + bytes([0, 1, 2, 3]) + b"binary tail"
+    r = upload_file(tok, att, "q1", payload=sneaky, filename="report.txt")
+    check("a binary with an ASCII header is refused", r.status_code == 400,
+          f"got {r.status_code}: {r.text[:120]}")
+    check("and nothing was stored", rows_for(att) == [], repr(rows_for(att)))
+
+
+def test_a_file_answer_dies_with_its_attempt_like_a_recording_does():
+    """The reason both kinds share one collection: one deletion path."""
+    tok = signup("filepurge")
+    uid = me(tok)["id"]
+    att = seed_attempt(candidate_id=uid, org_id=f"org-{RUN}")
+    upload_file(tok, att, "q1")
+    upload(tok, att, "q2")  # an audio answer alongside it
+
+    keys = [row["object_key"] for row in rows_for(att)]
+    check("both artifacts exist", len(keys) == 2, str(len(keys)))
+
+    removed = run(rec.delete_for_attempt(att))
+    check("both are removed by the one path", removed == 2, str(removed))
+    check("and both objects are gone from the store",
+          all(k not in stored_keys() for k in keys),
+          f"left behind: {[k for k in keys if k in stored_keys()]}")
+
+
+def test_an_employer_cannot_upload_a_file_for_a_candidate():
+    org = f"Org File {RUN}"
+    emp = signup("emp-file", role="employer_admin", org=org)
+    cand = signup("c-file")
+    att = seed_attempt(candidate_id=me(cand)["id"], org_id=me(emp)["org_id"])
+
+    r = upload_file(emp, att, "q1")
+    check("an employer cannot upload an answer", r.status_code == 403,
+          f"got {r.status_code}")
+
+
+def test_a_reviewer_can_download_a_candidates_file():
+    org = f"Org FileR {RUN}"
+    emp = signup("emp-dl", role="employer_admin", org=org)
+    cand = signup("c-dl")
+    att = seed_attempt(candidate_id=me(cand)["id"], org_id=me(emp)["org_id"])
+    upload_file(cand, att, "q1")
+
+    r = playback(emp, att, "q1")
+    check("the reviewer gets the file", r.status_code == 200, f"got {r.status_code}")
+    check("with the same bytes", r.content == PDF, f"{len(r.content)} bytes")
+
+
+def test_a_submitted_attempt_refuses_a_new_file():
+    tok = signup("sealedfile")
+    uid = me(tok)["id"]
+    att = seed_attempt(candidate_id=uid, org_id=f"org-{RUN}")
+    upload_file(tok, att, "q1")
+    run(get_repository().update(ATTEMPTS, att,
+                                {"status": "submitted",
+                                 "submitted_at": "2026-12-16T00:00:00+00:00"}))
+
+    r = upload_file(tok, att, "q1", payload=PDF + b"-after")
+    check("a submitted attempt refuses a replacement file", r.status_code == 409,
+          f"got {r.status_code}")
+    check("the original is intact", playback(tok, att, "q1").content == PDF)
+
+
 if __name__ == "__main__":
     print("=" * 62)
     print("ANSWER RECORDINGS -- reaches its reviewer, nobody else, and dies with the attempt")
@@ -543,6 +702,16 @@ if __name__ == "__main__":
         test_the_export_lists_recordings()
         test_deleting_an_attempt_takes_its_recordings_with_it()
         test_purging_a_recording_twice_is_not_an_error()
+
+        test_a_candidate_can_upload_a_file_answer_and_get_it_back()
+        test_a_file_that_is_not_an_accepted_type_is_refused()
+        test_safe_filename_neutralises_a_header_forging_name()
+        test_the_download_header_is_well_formed()
+        test_a_binary_with_a_text_header_is_not_mistaken_for_text()
+        test_a_file_answer_dies_with_its_attempt_like_a_recording_does()
+        test_an_employer_cannot_upload_a_file_for_a_candidate()
+        test_a_reviewer_can_download_a_candidates_file()
+        test_a_submitted_attempt_refuses_a_new_file()
 
         report_unrun(globals(), _ran)
     finally:

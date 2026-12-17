@@ -38,6 +38,7 @@ import {
 import AppShell from "../../ui/AppShell";
 import { Button, EmptyState, Select, Skeleton, Textarea } from "../../ui";
 import RecordingPlayer from "../../components/RecordingPlayer";
+import AnswerFileLink from "../../components/AnswerFileLink";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, formatScore, getScoreColor } from "../../lib/utils";
 
@@ -1084,6 +1085,14 @@ export default function RecruiterPanel() {
                       whether they actually said it. */}
                   {pq.type === "video_answer" && pq.question_id && (
                     <RecordingPlayer
+                      attemptId={detail.attempt.id}
+                      questionId={pq.question_id}
+                    />
+                  )}
+                  {/* A file-upload answer is scored by a person, so the one
+                      thing this panel owes them is the file. */}
+                  {pq.type === "file_upload" && pq.question_id && (
+                    <AnswerFileLink
                       attemptId={detail.attempt.id}
                       questionId={pq.question_id}
                     />

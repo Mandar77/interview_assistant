@@ -32,6 +32,7 @@ import AttemptCodeWorkspace, {
   starterFor,
 } from "../../components/AttemptCodeWorkspace";
 import AnswerRecorder from "../../components/AnswerRecorder";
+import AnswerFileUpload from "../../components/AnswerFileUpload";
 import AttemptDefence from "../../components/AttemptDefence";
 import { disposeRunner } from "../../lib/codeRunner";
 import { formatRemaining, useAttemptClock } from "../../hooks/useAttemptClock";
@@ -83,6 +84,9 @@ export default function AttemptRunner() {
   const [recordings, setRecordings] = useState<Record<string, string>>({});
   const recordingsRef = useRef(recordings);
   recordingsRef.current = recordings;
+  // Only for showing the candidate what they attached; the answer
+  // carries the object key, not the name.
+  const [uploadedNames, setUploadedNames] = useState<Record<string, string>>({});
   const questionsRef = useRef(questions);
   questionsRef.current = questions;
   const attemptIdRef = useRef<string | null>(null);
@@ -501,6 +505,32 @@ export default function AttemptRunner() {
                     value={answers[q.id] || ""}
                     onChange={(e) => setAnswer(q.id, e.target.value)}
                     placeholder="Anything you want to add in writing (optional)…"
+                    className="text-sm"
+                  />
+                </div>
+              ) : q.type === "file_upload" ? (
+                /* The other branch this codebase did not have. Nothing could
+                   author a file_upload question until now, so nothing
+                   rendered one -- it fell through to a textarea, which asks
+                   for a take-home submission and gives nowhere to put it. */
+                <div className="space-y-3">
+                  {attemptId && (
+                    <AnswerFileUpload
+                      attemptId={attemptId}
+                      questionId={q.id}
+                      existingName={uploadedNames[q.id] ?? null}
+                      onStored={(fileRef, filename) => {
+                        setRecordings((prev) => ({ ...prev, [q.id]: fileRef }));
+                        setUploadedNames((prev) => ({ ...prev, [q.id]: filename }));
+                        scheduleSave();
+                      }}
+                    />
+                  )}
+                  <Textarea
+                    rows={3}
+                    value={answers[q.id] || ""}
+                    onChange={(e) => setAnswer(q.id, e.target.value)}
+                    placeholder="Anything you want to say about what you uploaded (optional)…"
                     className="text-sm"
                   />
                 </div>

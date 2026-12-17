@@ -22,6 +22,10 @@ const BASE = "/api/v1/recordings";
 export interface StoredRecording {
   attempt_id: string;
   question_id: string;
+  /** "audio" for a spoken answer, "file" for an uploaded document. */
+  kind?: "audio" | "file";
+  /** The name the candidate's file had, for a reviewer's download. */
+  filename?: string | null;
   /** The key to put in AnswerSubmission.file_ref. */
   file_ref: string;
   content_type: string;
@@ -49,6 +53,21 @@ export async function uploadRecording(
   const form = new FormData();
   form.append("audio", audio, filename);
   const { data } = await api.post<StoredRecording>(path(attemptId, questionId), form);
+  return data;
+}
+
+/** Store the file a candidate uploaded for one answer. */
+export async function uploadAnswerFile(
+  attemptId: string,
+  questionId: string,
+  file: File,
+): Promise<StoredRecording> {
+  const form = new FormData();
+  form.append("upload", file, file.name);
+  const { data } = await api.post<StoredRecording>(
+    `${path(attemptId, questionId)}/file`,
+    form,
+  );
   return data;
 }
 
