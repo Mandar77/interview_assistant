@@ -31,6 +31,7 @@ import {
   type TextareaHTMLAttributes,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import { Loader2, X } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -233,6 +234,95 @@ export function Badge({
       {dot && <span className="h-1.5 w-1.5 rounded-[var(--radius-pill)] bg-current" aria-hidden />}
       {children}
     </span>
+  );
+}
+
+/* ───────────────────────── Switch ───────────────────────── */
+/**
+ * The knob of a toggle.
+ *
+ * Presentational only. It renders `aria-hidden` and takes no handlers,
+ * because the state and the accessible name belong on the focusable control
+ * that wraps it -- a `role="switch"` on a span inside a button nests one
+ * interactive control in another and announces the same name twice, which
+ * this codebase has already had to unpick once.
+ *
+ * Movement is a transform (see `.switch-knob` in index.css). Three copies of
+ * this markup previously moved the knob by swapping `left-0.5` for `left-4`
+ * while naming `transform` in the transition list, so nothing animated.
+ */
+export function Switch({ on, className }: { on: boolean; className?: string }) {
+  // Which way the knob last travelled, so the throw plays on a change and not
+  // on first paint. This is React's documented "adjusting state when a prop
+  // changes" pattern: the extra render happens before the browser paints, so
+  // there is no flash, and unlike a ref written during render it is safe
+  // under StrictMode's double invocation.
+  const [seen, setSeen] = useState(on);
+  const [direction, setDirection] = useState<"on" | "off" | undefined>(undefined);
+  if (seen !== on) {
+    setSeen(on);
+    setDirection(on ? "on" : "off");
+  }
+
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)]",
+        "transition-[background-color] duration-[var(--dur-fast)] ease-[var(--ease-out)]",
+        on ? "bg-[var(--accent)]" : "bg-[var(--surface-3)]",
+        className
+      )}
+    >
+      <span
+        className="switch-knob absolute left-0.5 top-0.5 h-4 w-4 rounded-[var(--radius-pill)] bg-white shadow"
+        data-on={on ? "true" : "false"}
+        data-animate={direction}
+      />
+    </span>
+  );
+}
+
+/* ───────────────────────── Meter ───────────────────────── */
+export interface MeterProps {
+  /** 0–100. Clamped, and a non-finite value reads as empty rather than NaN. */
+  value: number;
+  /** CSS colour for the fill, for the bars whose tone is computed per score. */
+  tone?: string;
+  /** Classes for the fill, for the bars whose tone is a token. */
+  fillClassName?: string;
+  /** Classes for the track — height and spacing live here. */
+  className?: string;
+  /** Lands on the fill, which is the element carrying the width. */
+  testId?: string;
+}
+
+/**
+ * A score or progress rail.
+ *
+ * Decorative: every caller states the number in text beside the bar, so this
+ * is hidden from assistive tech rather than given a `meter` role that would
+ * announce the same value twice.
+ *
+ * Six copies of this markup existed before, four of which declared a 500ms or
+ * 700ms transition over `background-color, border-color, color, box-shadow,
+ * transform` while the only property that ever changed was `width`. They
+ * animated nothing, at a duration nobody could have observed. The growth is
+ * now a composited scale and the durations are tokens.
+ */
+export function Meter({ value, tone, fillClassName, className, testId }: MeterProps) {
+  const pct = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+  return (
+    <div
+      aria-hidden
+      className={cn("overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]", className)}
+    >
+      <div
+        data-testid={testId}
+        className={cn("meter-fill h-full rounded-[var(--radius-pill)]", fillClassName)}
+        style={{ width: `${pct}%`, ...(tone ? { background: tone } : null) }}
+      />
+    </div>
   );
 }
 

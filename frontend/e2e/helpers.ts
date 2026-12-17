@@ -166,12 +166,13 @@ async function buildAndAssign(
 
   await page.getByRole("button", { name: /Add MCQ section/i }).click();
 
-  // The permission toggles are <button> elements, not checkboxes, and they
-  // carry no aria-pressed -- so there is no accessible state to assert and
-  // no .check() to call. Matching on the label text and clicking once is
-  // what is available; they all default off, so one click turns one on.
+  // The permission toggles are <button> elements rather than checkboxes, so
+  // there is no .check() to call -- but they do carry aria-pressed, so the
+  // click can be confirmed rather than assumed. They all default off.
   for (const label of permissions) {
-    await page.getByRole("button", { name: new RegExp(label, "i") }).click();
+    const toggle = page.getByRole("button", { name: new RegExp(label, "i") });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
   }
 
   const publish = page.getByRole("button", { name: "Publish", exact: true });

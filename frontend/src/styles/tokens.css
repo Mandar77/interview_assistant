@@ -167,6 +167,10 @@
   --dur-slow: 300ms;     /* the UI ceiling */
   --dur-modal: 400ms;    /* modals, drawers, sheets only */
   --stagger: 50ms;       /* page-load reveal step */
+  /* Loops are not UI responses and are not bound by the 300ms ceiling: a
+     shimmer at 300ms reads as a strobe. The ceiling governs how long someone
+     waits for an answer, and a loop never answers. */
+  --dur-loop: 1400ms;    /* the skeleton shimmer, and any other loop */
 
   /* Focus ring: one definition, used everywhere. */
   --focus-ring-width: 2px;

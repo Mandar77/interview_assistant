@@ -227,6 +227,56 @@ textarea::placeholder {
   }
 }
 
+/*
+  A meter fills from empty. Scaling beats animating `width`: width is a layout
+  property, so every frame would reflow the track, while a scale stays on the
+  compositor. The element keeps its real width, so the value is still readable
+  from the DOM and the fill is still laid out where it belongs.
+*/
+@keyframes meter-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/*
+  The throw of a switch. An animation rather than a transition because a
+  transition cannot describe a middle, and the middle is the whole point: the
+  knob stretches along its travel and lands round, which reads as a thrown
+  switch rather than a dot that changed position.
+
+  Travel is `100%` of the knob's own width, not a pixel count. The track is
+  2px of inset either side of two knob widths, so one knob width is exactly
+  the distance -- stated this way the CSS cannot drift out of step with the
+  sizing classes in Switch.
+*/
+@keyframes knob-throw-on {
+  0% {
+    transform: translateX(0) scaleX(1);
+  }
+  45% {
+    transform: translateX(55%) scaleX(1.28);
+  }
+  100% {
+    transform: translateX(100%) scaleX(1);
+  }
+}
+
+@keyframes knob-throw-off {
+  0% {
+    transform: translateX(100%) scaleX(1);
+  }
+  45% {
+    transform: translateX(45%) scaleX(1.28);
+  }
+  100% {
+    transform: translateX(0) scaleX(1);
+  }
+}
+
 @layer utilities {
   .animate-rise-in {
     animation: rise-in var(--dur-slow) var(--ease-out) both;
@@ -262,6 +312,40 @@ textarea::placeholder {
     }
   }
 
+  /*
+    Meter fill. Grows once, on mount. `both` holds the last frame, which is
+    the identity transform, so a later change to the value is handled by the
+    width transition rather than by replaying the growth.
+  */
+  .meter-fill {
+    transform-origin: left center;
+    animation: meter-grow var(--dur-slow) var(--ease-out) both;
+    transition: width var(--dur-slow) var(--ease-out);
+  }
+
+  /*
+    Switch knob. The resting position is a transform, not `left`: the knob
+    used to move by swapping `left-0.5` for `left-4` while the transition list
+    named `transform`, a property that never changed, so the track crossfaded
+    and the knob teleported.
+
+    `data-animate` carries the direction of the last change and is absent
+    until the first one, so a page that loads with six switches already on
+    does not play six throws at once.
+  */
+  .switch-knob {
+    transform: translateX(0);
+  }
+  .switch-knob[data-on="true"] {
+    transform: translateX(100%);
+  }
+  .switch-knob[data-animate="on"] {
+    animation: knob-throw-on var(--dur-base) var(--ease-out);
+  }
+  .switch-knob[data-animate="off"] {
+    animation: knob-throw-off var(--dur-base) var(--ease-out);
+  }
+
   /* Skeletons: the sweep moves a gradient layer by transform, so no paint. */
   .skeleton {
     position: relative;
@@ -278,7 +362,7 @@ textarea::placeholder {
       var(--surface-2),
       transparent
     );
-    animation: sweep 1.4s var(--ease-in-out) infinite;
+    animation: sweep var(--dur-loop) var(--ease-in-out) infinite;
   }
 
   /* The instrument grid. Low contrast, masked so it fades out rather than
@@ -328,6 +412,16 @@ textarea::placeholder {
   .press:active {
     transform: none;
   }
+
+  /*
+    The meter and the switch knob need no rule here, and deliberately have
+    none. Both end on a frame that carries the state -- scaleX(1) for a full
+    fill, the knob's own `data-on` transform for a thrown switch -- so the
+    blanket 0.01ms above lands them on the right pose instantly. Setting
+    `animation: none` on either would be the bug the skeleton comment warns
+    about in reverse: it would drop the final frame and leave a meter at
+    scaleX(0), which is an empty bar.
+  */
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
