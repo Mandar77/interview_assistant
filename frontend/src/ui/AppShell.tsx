@@ -127,8 +127,14 @@ export default function AppShell({
                   {(user.username[0] || "?").toUpperCase()}
                 </div>
                 <button
+                  onClick={() => navigate("/account")}
+                  className="rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-[var(--text-muted)] transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
+                >
+                  Account
+                </button>
+                <button
                   onClick={logout}
-                  className="rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
+                  className="rounded-[var(--radius-control)] px-2.5 py-1.5 text-sm text-[var(--text-muted)] transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
                 >
                   Sign out
                 </button>

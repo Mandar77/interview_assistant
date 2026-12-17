@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BrainCircuit,
+  Check,
   LayoutGrid,
   MessagesSquare,
   Sparkles,
@@ -56,13 +57,24 @@ export default function HomePage() {
   const [mySessions, setMySessions] = useState(0);
   const [runtime, setRuntime] = useState<RuntimeConfig | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // A failed interview start sends the user back here. Restore what they typed
   // and say why it failed — retyping a long job description because the model
   // provider was briefly slow is the kind of thing that loses a user for good.
   useEffect(() => {
     const incoming = location.state as
-      | { restore?: { jobDescription?: string; interviewType?: string; difficulty?: string; numQuestions?: number }; error?: string }
+      | {
+          restore?: {
+            jobDescription?: string;
+            interviewType?: string;
+            difficulty?: string;
+            numQuestions?: number;
+          };
+          error?: string;
+          /** Something finished elsewhere and has nowhere else to be said. */
+          notice?: string;
+        }
       | null;
     if (!incoming) return;
 
@@ -71,6 +83,7 @@ export default function HomePage() {
     if (incoming.restore?.difficulty) setDifficulty(incoming.restore.difficulty);
     if (incoming.restore?.numQuestions) setNumQuestions(incoming.restore.numQuestions);
     if (incoming.error) setStartError(incoming.error);
+    if (incoming.notice) setNotice(incoming.notice);
 
     // Clear the history entry so a refresh doesn't resurrect the banner.
     navigate(".", { replace: true, state: null });
@@ -236,6 +249,23 @@ export default function HomePage() {
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             We'll extract the skills and generate matching questions.
           </p>
+
+          {/*
+              Deleting an account ends on this page, because the page the
+              person was on no longer has an account to show. Without this
+              the most consequential action in the product finishes by
+              silently swapping in a marketing page, which reads like the
+              click did nothing.
+          */}
+          {notice && (
+            <div
+              role="status"
+              className="mt-4 flex items-start gap-2.5 rounded-[var(--radius-panel)] border border-[var(--success)] bg-[var(--success-soft)] px-4 py-3"
+            >
+              <Check size={15} className="mt-0.5 shrink-0 text-[var(--success)]" aria-hidden />
+              <p className="text-sm text-[var(--text-secondary)]">{notice}</p>
+            </div>
+          )}
 
           {startError && (
             <div

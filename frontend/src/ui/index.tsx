@@ -30,6 +30,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -474,6 +475,9 @@ export function Modal({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreTo = useRef<HTMLElement | null>(null);
+  // role="dialog" with no accessible name announces as "dialog" and nothing
+  // else. The title is right there; it only needed wiring up.
+  const titleId = useId();
 
   // Escape closes, focus moves into the panel on open and returns to the
   // trigger on close, and Tab stays inside. Without this a keyboard user tabs
@@ -527,6 +531,7 @@ export function Modal({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
           "w-full rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-lg)] animate-scale-in focus:outline-none",
@@ -536,7 +541,9 @@ export function Modal({
       >
         {title && (
           <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
-            <h2 className="text-lg font-semibold text-[var(--text)]">{title}</h2>
+            <h2 id={titleId} className="text-lg font-semibold text-[var(--text)]">
+              {title}
+            </h2>
             <button
               onClick={onClose}
               aria-label="Close dialog"

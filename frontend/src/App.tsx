@@ -32,6 +32,7 @@ import CultureScraper from "./pages/employer/CultureScraper";
 import SchedulerPage from "./pages/employer/SchedulerPage";
 import CandidateWorkspace from "./pages/candidate/CandidateWorkspace";
 import AttemptRunner from "./pages/candidate/AttemptRunner";
+import AccountPage from "./pages/AccountPage";
 
 function App() {
   return (
@@ -109,6 +110,16 @@ function App() {
             element={
               <ProtectedRoute roles={["employer_admin", "employer_member"]}>
                 <SchedulerPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Account and data rights — any signed-in role */}
+          <Route
+            path="/account"
+            element={
+              <ProtectedRoute>
+                <AccountPage />
               </ProtectedRoute>
             }
           />

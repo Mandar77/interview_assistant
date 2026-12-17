@@ -346,6 +346,22 @@ textarea::placeholder {
     animation: knob-throw-off var(--dur-base) var(--ease-out);
   }
 
+  /*
+    The hold-to-confirm rail.
+
+    Only the drain-back is declared here. The fill is written frame by frame
+    from JavaScript, against real elapsed time, because it reports progress
+    rather than decorating it -- a transition-driven fill would be collapsed
+    to 0.01ms by the reduced-motion block below and would sit at full while
+    nothing had happened yet. Cancelling clears the inline transform, and
+    this transition is what carries the rail back to empty.
+  */
+  .hold-fill {
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+
   /* Skeletons: the sweep moves a gradient layer by transform, so no paint. */
   .skeleton {
     position: relative;

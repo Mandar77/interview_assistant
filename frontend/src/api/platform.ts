@@ -639,6 +639,21 @@ export const authApi = {
   logout: () => api.post<{ status: string }>("/auth/logout").then((r) => r.data),
 
   me: () => api.get<PublicUser>("/auth/me").then((r) => r.data),
+
+  /**
+   * Everything the platform holds about the caller (GDPR Art. 15).
+   *
+   * Both of these have existed on the server since the data-rights work and
+   * had no caller anywhere in the app: the privacy notice printed the curl
+   * line and left it there. A right someone has to use a terminal to
+   * exercise is a right most people do not have.
+   */
+  exportMyData: () =>
+    api.get<Record<string, unknown>>("/auth/me/export").then((r) => r.data),
+
+  /** Erase the caller's account and personal records (GDPR Art. 17). */
+  deleteMyAccount: () =>
+    api.delete<{ status: string; deleted?: Record<string, number> }>("/auth/me").then((r) => r.data),
 };
 
 // ---------------------------------------------------------------------------

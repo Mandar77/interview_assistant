@@ -23,6 +23,7 @@ import {
   Card,
   Input,
   Label,
+  Modal,
   PageLoader,
   SectionTitle,
   Select,
@@ -76,6 +77,7 @@ export default function AssessmentBuilder() {
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // Which section a bank question is going into. An empty string means
   // "a new one", which is what an empty assessment needs.
@@ -180,10 +182,16 @@ export default function AssessmentBuilder() {
 
   const remove = async () => {
     if (!assessment) return;
-    // One confirm, naming the thing. The server refuses outright once anyone
-    // has been assigned it, so the dangerous case cannot get this far -- this
-    // guards against the ordinary slip of deleting the wrong draft.
-    if (!confirm(`Delete "${assessment.title}"? This cannot be undone.`)) return;
+    // A real dialog, not window.confirm. The server refuses outright once
+    // anyone has been assigned this, so what is being guarded is the
+    // ordinary slip of deleting the wrong draft -- and a native confirm is
+    // poorly suited to that: it cannot be styled, it is dismissed by
+    // whichever of Enter and Escape the browser picks, and it is the same
+    // box someone clicks through a dozen times a day without reading. Not
+    // a hold-to-confirm either: this sits in a one-row toolbar with no
+    // space for the instruction a hold needs to be discoverable, and a
+    // deletable draft is by definition one nobody has been assigned.
+    setConfirmingDelete(false);
     setBusy("Deleting…");
     try {
       await assessmentApi.remove(assessment.id);
@@ -197,6 +205,8 @@ export default function AssessmentBuilder() {
       setBusy("");
     }
   };
+
+  const confirmDelete = () => setConfirmingDelete(true);
 
   const resend = async (assignment: Assignment) => {
     if (!assessment) return;
@@ -394,7 +404,7 @@ export default function AssessmentBuilder() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={remove}
+                  onClick={confirmDelete}
                   loading={busy === "Deleting…"}
                   leftIcon={<Trash2 size={15} />}
                 >
@@ -810,6 +820,32 @@ export default function AssessmentBuilder() {
           </Card>
         </div>
       </main>
+
+      <Modal
+        open={confirmingDelete}
+        onClose={() => setConfirmingDelete(false)}
+        title="Delete this assessment?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmingDelete(false)}>
+              Keep it
+            </Button>
+            <Button variant="danger" onClick={() => void remove()} leftIcon={<Trash2 size={15} />}>
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+          <b className="text-[var(--text)]">{assessment.title}</b> and its questions are
+          removed for good. This cannot be undone.
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)]">
+          Only a draft can be deleted. Once anyone has been assigned an assessment the
+          server refuses, and archiving is the way to take it out of use.
+        </p>
+      </Modal>
     </div>
   );
 }
