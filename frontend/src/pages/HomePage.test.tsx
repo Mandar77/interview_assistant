@@ -15,7 +15,7 @@
  *   * **form restore** after a failed start, so a long job description is not
  *     retyped because a model provider was briefly slow.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -189,7 +189,7 @@ describe("starting an interview", () => {
 
     await user.type(jdField(), "Senior Python engineer, FastAPI, Postgres");
     await user.click(screen.getByRole("button", { name: "System Design" }));
-    await user.click(screen.getByRole("button", { name: "hard" }));
+    await user.click(screen.getByRole("radio", { name: "hard" }));
     await user.click(startButton());
 
     expect(navigate).toHaveBeenCalledWith("/interview", {
@@ -216,15 +216,31 @@ describe("the duration estimate", () => {
     expect(screen.getByText(/35 min . 5 questions . 7 min each/)).toBeInTheDocument();
   });
 
+  it("says which difficulty is chosen, not just which looks chosen", async () => {
+    // These were three bare buttons with the selection carried entirely by
+    // a background colour, so a screen reader announced "easy, medium,
+    // hard" and no way to tell them apart.
+    const user = userEvent.setup();
+    renderPage();
+
+    const group = screen.getByRole("radiogroup", { name: /Difficulty/i });
+    expect(within(group).getByRole("radio", { name: "medium" })).toBeChecked();
+
+    await user.click(within(group).getByRole("radio", { name: "hard" }));
+
+    expect(within(group).getByRole("radio", { name: "hard" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "medium" })).not.toBeChecked();
+  });
+
   it("tracks the difficulty", async () => {
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => expect(typeButtons()).not.toContain("Coding (OA)"));
 
-    await user.click(screen.getByRole("button", { name: "easy" }));
+    await user.click(screen.getByRole("radio", { name: "easy" }));
     expect(screen.getByText(/15 min . 3 questions . 5 min each/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "hard" }));
+    await user.click(screen.getByRole("radio", { name: "hard" }));
     expect(screen.getByText(/27 min . 3 questions . 9 min each/)).toBeInTheDocument();
   });
 });

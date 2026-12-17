@@ -112,6 +112,33 @@ test("the switch knob actually moves", async ({ browser }) => {
   await ctx.close();
 });
 
+test("the segmented indicator slides rather than blinking", async ({ page }) => {
+  // jsdom reports every offsetLeft and offsetWidth as 0, so the measurement
+  // that positions the indicator always produces the same answer there. A
+  // real layout is the only place this can be checked, and the home page is
+  // public, so no account is needed to reach one.
+  await page.goto("/");
+
+  const group = page.getByRole("radiogroup", { name: "Difficulty" });
+  const indicator = group.getByTestId("segmented-indicator");
+  const pose = () => indicator.evaluate((el) => getComputedStyle(el).transform);
+
+  await expect(indicator).toHaveCount(1);
+  const atMedium = await pose();
+
+  await group.getByRole("radio", { name: "hard" }).click();
+  await expect(group.getByRole("radio", { name: "hard" })).toBeChecked();
+  await expect.poll(pose, { timeout: 5_000 }).not.toBe(atMedium);
+
+  // One element that moved, not a highlight that was switched off and
+  // another switched on — which is what this replaces and what every
+  // non-visual assertion would be equally happy with.
+  await expect(indicator).toHaveCount(1);
+
+  await group.getByRole("radio", { name: "easy" }).click();
+  await expect.poll(pose, { timeout: 5_000 }).toBe("matrix(1, 0, 0, 1, 0, 0)");
+});
+
 test("every duration in the app resolves to a token", async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();

@@ -35,6 +35,7 @@ import {
   type BankQuestion,
 } from "../../api/platform";
 import { Badge, Button, Input, Modal, Select, Skeleton } from "../../ui";
+import { useSkeletonHandoff } from "../../ui/useSkeletonHandoff";
 
 const DIFFICULTY_TONE: Record<string, "success" | "warning" | "error"> = {
   easy: "success",
@@ -58,6 +59,7 @@ export default function QuestionBank({
 }) {
   const [listing, setListing] = useState<BankListing | null>(null);
   const [loading, setLoading] = useState(false);
+  const handoff = useSkeletonHandoff(loading);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -192,11 +194,13 @@ export default function QuestionBank({
           </p>
         )}
 
-        {loading ? (
-          <div className="space-y-2">
-            <Skeleton className="h-16" />
-            <Skeleton className="h-16" />
-          </div>
+        {handoff.pending ? (
+          handoff.placeholder && (
+            <div className="space-y-2">
+              <Skeleton className="h-16" />
+              <Skeleton className="h-16" />
+            </div>
+          )
         ) : !listing || listing.questions.length === 0 ? (
           <p className="py-8 text-center text-sm text-[var(--text-muted)]">
             {listing && listing.total > 0

@@ -9,11 +9,13 @@ import { ArrowRight, ClipboardList, Sparkles } from "lucide-react";
 import { workspaceApi } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
 import { Badge, Button, Card, EmptyState, SectionTitle, Skeleton } from "../../ui";
+import { useSkeletonHandoff } from "../../ui/useSkeletonHandoff";
 
 export default function CandidateWorkspace() {
   const navigate = useNavigate();
   const [assignments, setAssignments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const handoff = useSkeletonHandoff(loading);
 
   useEffect(() => {
     workspaceApi.myAssignments().then(setAssignments).finally(() => setLoading(false));
@@ -42,10 +44,12 @@ export default function CandidateWorkspace() {
 
       <SectionTitle>Assigned assessments</SectionTitle>
 
-      {loading ? (
-        <div className="space-y-3">
-          {[0, 1].map((i) => <Skeleton key={i} className="h-[72px] w-full" />)}
-        </div>
+      {handoff.pending ? (
+        handoff.placeholder && (
+          <div className="space-y-3">
+            {[0, 1].map((i) => <Skeleton key={i} className="h-[72px] w-full" />)}
+          </div>
+        )
       ) : assignments.length === 0 ? (
         <EmptyState
           icon={<ClipboardList size={22} />}
