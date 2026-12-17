@@ -64,13 +64,26 @@ from db.object_store import ObjectNotFound, build_from_settings
 from models.platform_schemas import PublicUser
 from services.auth_service.dependencies import get_current_user
 from services.proctoring_service.ownership import owned_attempt
-from utils.uploads import read_audio_upload
+from utils.uploads import (
+    DOCUMENT_CONTENT_TYPES,
+    read_audio_upload,
+    read_document_upload,
+    safe_filename,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+#: Holds both kinds of attempt artifact: a recorded spoken answer and an
+#: uploaded file. One collection on purpose -- retention and "delete my
+#: account" both purge rows AND their objects through delete_for_attempt, and
+#: a second collection would mean a second copy of that, which is the mistake
+#: this codebase keeps having to undo. The name predates file uploads.
 COLLECTION = "recordings"
+
+KIND_AUDIO = "audio"
+KIND_FILE = "file"
 
 #: The same set the transcription endpoints accept. A recording a candidate
 #: can upload but nothing can transcribe helps nobody.
@@ -131,6 +144,8 @@ def _public(row: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "attempt_id": row.get("attempt_id", ""),
         "question_id": row.get("question_id", ""),
+        "kind": row.get("kind", KIND_AUDIO),
+        "filename": row.get("filename"),
         "file_ref": row.get("file_ref", ""),
         "content_type": row.get("content_type", ""),
         "bytes": row.get("bytes", 0),
@@ -186,6 +201,7 @@ async def upload_answer_recording(
         "file_ref": key,
         "content_type": content_type,
         "bytes": len(data),
+        "kind": KIND_AUDIO,
         "recorded_at": _now(),
         # For the data-rights export, which looks up by the person.
         "candidate_user_id": attempt.get("candidate_user_id"),
@@ -209,6 +225,79 @@ async def upload_answer_recording(
     # this codebase under either of them.
     logger.info(
         "answer recording stored",
+        extra={
+            "attempt_id": attempt.get("id"),
+            "bytes": len(data),
+            "format": extension,
+        },
+    )
+    return _public(row)
+
+
+@router.post("/{attempt_id}/{question_id}/file")
+async def upload_answer_file(
+    attempt_id: str,
+    question_id: str,
+    upload: UploadFile = File(...),
+    user: PublicUser = Depends(get_current_user),
+):
+    """Store the file a candidate uploaded for one answer.
+
+    The same rules as a recording, for the same reasons: only the candidate
+    whose attempt this is, only while it is open, size capped while reading,
+    and the format decided by the bytes rather than by the name the client
+    sent. It lands in the same collection so that deleting an attempt still
+    takes exactly one code path.
+
+    There is no auto-scoring. A file-upload question is `scoring_mode:
+    "manual"`, which already reports "Pending manual review" -- inventing a
+    number for a document nobody has opened would be worse than saying a
+    human has not looked yet.
+    """
+    qid = _check_question_id(question_id)
+    attempt = await owned_attempt(attempt_id, user)
+
+    if user.role != "candidate":
+        raise HTTPException(
+            status_code=403, detail="Only the candidate can upload an answer"
+        )
+    if attempt.get("status") == "submitted" or attempt.get("submitted_at"):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This attempt has been submitted, so its files can no longer "
+                "be changed."
+            ),
+        )
+
+    data, extension = await read_document_upload(upload)
+    key = f"attempts/{attempt_id}/files/{qid}{extension}"
+    content_type = DOCUMENT_CONTENT_TYPES.get(extension, "application/octet-stream")
+
+    store = build_from_settings()
+    await store.put(key, data, content_type=content_type)
+
+    row = {
+        "id": _row_id(attempt_id, qid),
+        "attempt_id": attempt_id,
+        "question_id": qid,
+        "kind": KIND_FILE,
+        "object_key": key,
+        "file_ref": key,
+        "content_type": content_type,
+        # Kept for the reviewer's download, sanitised because it is shown and
+        # because it reaches a Content-Disposition header.
+        "filename": safe_filename(upload.filename, fallback=f"answer{extension}"),
+        "bytes": len(data),
+        "recorded_at": _now(),
+        "candidate_user_id": attempt.get("candidate_user_id"),
+        "org_id": attempt.get("org_id"),
+    }
+    repo = get_repository()
+    await repo.upsert(COLLECTION, row)
+
+    logger.info(
+        "answer file stored",
         extra={
             "attempt_id": attempt.get("id"),
             "bytes": len(data),
@@ -272,14 +361,25 @@ async def play_answer_recording(
             detail="The recording is recorded but its audio is missing from storage.",
         ) from None
 
+    # An uploaded file is offered as a download under the name the candidate
+    # gave it; audio is played in place. The filename was sanitised on the
+    # way in, which matters more here than there: it reaches a header, and a
+    # newline or a quote in a Content-Disposition is a header-splitting
+    # primitive rather than an untidy download.
+    if row.get("kind") == KIND_FILE:
+        name = row.get("filename") or "answer"
+        disposition = f'attachment; filename="{name}"'
+    else:
+        disposition = "inline"
+
     return Response(
         content=data,
         media_type=row.get("content_type") or "application/octet-stream",
         headers={
             # Streamed rather than signed, and the caller can tell which.
             "X-Recording-Mode": "stream",
-            "Content-Disposition": "inline",
-            # Private: this is a recording of a named person.
+            "Content-Disposition": disposition,
+            # Private: this is a recording of, or work by, a named person.
             "Cache-Control": "private, no-store",
         },
     )

@@ -145,3 +145,81 @@ async def read_audio_upload(
         )
 
     return data, sniffed
+
+
+# ---------------------------------------------------------------------------
+# Documents, for file-upload questions
+# ---------------------------------------------------------------------------
+#
+# Same two checks in the same order as audio, for the same reasons: the size
+# cap is enforced while reading because checking afterwards means the memory
+# is already gone, and the format comes from the bytes because a filename is
+# a string the client chose.
+
+#: Smaller than the audio cap. A take-home answer is a document or an
+#: archive of source, not a video, and a 512 MB instance holding several of
+#: these in memory at once is the failure this bounds.
+MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+
+#: (offset, signature, extension). First match wins.
+_DOCUMENT_SIGNATURES: Tuple[Tuple[int, bytes, str], ...] = (
+    (0, b"%PDF-", ".pdf"),
+    # docx/xlsx/pptx are zip containers, and so is a zipped repository. They
+    # are indistinguishable at the first four bytes, so this reports .zip and
+    # the stored content type says the rest.
+    (0, b"PK\x03\x04", ".zip"),
+    (0, b"\x89PNG\r\n\x1a\n", ".png"),
+    (0, b"\xff\xd8\xff", ".jpg"),
+)
+
+DOCUMENT_CONTENT_TYPES = {
+    ".pdf": "application/pdf",
+    ".zip": "application/zip",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def sniff_document_extension(head: bytes, whole: bytes) -> Optional[str]:
+    """The extension implied by the content, or None if it is not a document.
+
+    Plain text has no magic bytes, so it is the fallback rather than a
+    signature: if the whole file decodes as UTF-8 and holds no control
+    characters beyond ordinary whitespace, it is text. Checking the whole
+    file and not a prefix matters -- a binary with an ASCII header would
+    otherwise pass as text and be served back with a text content type.
+    """
+    for offset, signature, ext in _DOCUMENT_SIGNATURES:
+        if head[offset : offset + len(signature)] == signature:
+            return ext
+
+    try:
+        text = whole.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if any(ord(ch) < 32 and ch not in "\t\n\r" for ch in text):
+        return None
+    return ".txt"
+
+
+async def read_document_upload(
+    upload: UploadFile, max_bytes: int = MAX_DOCUMENT_BYTES
+) -> Tuple[bytes, str]:
+    """Validate and read a document upload.
+
+    Returns the bytes and the extension determined from CONTENT. Raises
+    :class:`UploadRejected` with a message meant for the candidate otherwise.
+    """
+    data = await read_capped(upload, max_bytes)
+
+    if not data:
+        raise UploadRejected("The uploaded file is empty.")
+
+    extension = sniff_document_extension(data[:16], data)
+    if extension is None:
+        raise UploadRejected(
+            "That file type is not accepted. Upload a PDF, a zip, a PNG or "
+            "JPEG image, or a plain-text file."
+        )
+    return data, extension
