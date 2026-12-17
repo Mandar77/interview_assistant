@@ -44,6 +44,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: BtnVariant;
   size?: BtnSize;
   loading?: boolean;
+  /**
+   * 0–100 while `loading`: the button grows a rail along its bottom edge.
+   *
+   * Omitted or `null` means the wait has no measurable progress, and the
+   * spinner alone says so. Most waits in this app are of that kind — a model
+   * generating questions, a rubric being scored — and a bar that invents a
+   * number for them is a lie told in a reassuring voice. Only the two
+   * uploads know how far along they are, so only they pass this.
+   */
+  progress?: number | null;
   leftIcon?: ReactNode;
   rightIcon?: ReactNode;
 }
@@ -78,6 +88,26 @@ const btnVariants: Record<BtnVariant, string> = {
     "hover:brightness-110",
 };
 
+/*
+  The progress rail, per variant.
+
+  A rail along the bottom edge rather than a fill behind the label. A fill
+  reads better in a mockup, and it puts the label over two different
+  backgrounds at once — the filled part and the unfilled part — so its
+  contrast is whatever the boundary happens to be sitting under. This file
+  measures contrast rather than assuming it, and there is no honest way to
+  measure a label that sits on two colours. The rail sits beside the text
+  instead of under it, and only has to clear 3:1 as a non-text indicator:
+  --accent-contrast on --accent is 4.56:1, --accent on --surface the same.
+*/
+const btnProgressRail: Record<BtnVariant, string> = {
+  primary: "bg-[var(--accent-contrast)]",
+  danger: "bg-[var(--accent-contrast)]",
+  secondary: "bg-[var(--accent)]",
+  ghost: "bg-[var(--accent)]",
+  subtle: "bg-[var(--accent)]",
+};
+
 const btnSizes: Record<BtnSize, string> = {
   sm: "h-8 px-3 text-sm",
   md: "h-9.5 px-4 text-base",
@@ -87,23 +117,53 @@ const btnSizes: Record<BtnSize, string> = {
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   (
-    { variant = "primary", size = "md", loading, leftIcon, rightIcon, className, children, disabled, ...props },
+    {
+      variant = "primary",
+      size = "md",
+      loading,
+      progress,
+      leftIcon,
+      rightIcon,
+      className,
+      children,
+      disabled,
+      ...props
+    },
     ref
-  ) => (
-    <button
-      ref={ref}
-      disabled={disabled || loading}
-      // Tells assistive tech the control is working rather than broken.
-      aria-busy={loading || undefined}
-      className={cn(btnBase, btnVariants[variant], btnSizes[size], className)}
-      {...props}
-    >
-      {loading && <Loader2 className="animate-spin" size={size === "sm" ? 14 : 16} aria-hidden />}
-      {!loading && leftIcon}
-      {children}
-      {!loading && rightIcon}
-    </button>
-  )
+  ) => {
+    const showRail = !!loading && progress != null && Number.isFinite(progress);
+    const pct = showRail ? Math.max(0, Math.min(100, progress as number)) : 0;
+    return (
+      <button
+        ref={ref}
+        disabled={disabled || loading}
+        // Tells assistive tech the control is working rather than broken.
+        // The percentage is not announced from here: a button cannot carry
+        // progressbar semantics, and the caller states it in a live region
+        // next to the button, where it can be read without stealing focus.
+        aria-busy={loading || undefined}
+        className={cn(btnBase, btnVariants[variant], btnSizes[size], className)}
+        {...props}
+      >
+        {showRail && (
+          <span
+            aria-hidden
+            data-testid="button-progress"
+            className={cn(
+              "absolute bottom-0 left-0 h-[3px] rounded-[var(--radius-pill)]",
+              "transition-[width] duration-[var(--dur-fast)] ease-[var(--ease-out)]",
+              btnProgressRail[variant]
+            )}
+            style={{ width: `${pct}%` }}
+          />
+        )}
+        {loading && <Loader2 className="animate-spin" size={size === "sm" ? 14 : 16} aria-hidden />}
+        {!loading && leftIcon}
+        {children}
+        {!loading && rightIcon}
+      </button>
+    );
+  }
 );
 Button.displayName = "Button";
 

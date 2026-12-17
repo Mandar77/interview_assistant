@@ -59,6 +59,8 @@ export default function AnswerRecorder({
   disabled,
 }: Props) {
   const [phase, setPhase] = useState<Phase>(existingRef ? "stored" : "idle");
+  /** 0–100 as the recording uploads, or null while the total is unknown. */
+  const [sent, setSent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [seconds, setSeconds] = useState(0);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
@@ -99,8 +101,15 @@ export default function AnswerRecorder({
         return;
       }
       setPhase("uploading");
+      setSent(0);
       try {
-        const stored = await uploadRecording(attemptId, questionId, blob);
+        const stored = await uploadRecording(
+          attemptId,
+          questionId,
+          blob,
+          undefined,
+          setSent,
+        );
         onStored(stored.file_ref);
         setPhase("stored");
         setError(null);
@@ -180,6 +189,7 @@ export default function AnswerRecorder({
             onClick={start}
             disabled={disabled}
             loading={busy}
+            progress={sent}
             leftIcon={
               phase === "stored" || phase === "error" ? (
                 <RotateCcw size={16} aria-hidden />
@@ -197,14 +207,17 @@ export default function AnswerRecorder({
             role="status"
             className="flex items-center gap-2 text-sm text-[var(--text-muted)]"
           >
-            <span className="h-2 w-2 rounded-full bg-[var(--danger)]" aria-hidden />
+            <span
+              className="h-2 w-2 rounded-[var(--radius-pill)] bg-[var(--error)]"
+              aria-hidden
+            />
             Recording {mmss(seconds)}
           </span>
         )}
 
         {busy && (
-          <span role="status" className="text-sm text-[var(--text-muted)]">
-            Uploading…
+          <span role="status" aria-live="polite" className="text-sm text-[var(--text-muted)]">
+            {sent === null ? "Uploading…" : sent < 100 ? `Uploading… ${sent}%` : "Saving…"}
           </span>
         )}
 
@@ -231,7 +244,7 @@ export default function AnswerRecorder({
       )}
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
+        <p role="alert" className="mt-3 text-sm text-[var(--error)]">
           {error}
         </p>
       )}

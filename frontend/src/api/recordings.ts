@@ -19,6 +19,36 @@ import { api } from "./client";
 
 const BASE = "/api/v1/recordings";
 
+/**
+ * Called as the bytes go out, with 0-100, or `null` when the browser cannot
+ * say how many there are in total.
+ *
+ * `null` rather than a guess. A take-home answer can be 10 MB and a recorded
+ * one 25 MB, and on a slow connection the only thing distinguishing a working
+ * upload from a hung one is a number that moves. A number that moves without
+ * knowing where it is going is worse than a spinner, because the spinner does
+ * not claim to know.
+ */
+export type ProgressFn = (percent: number | null) => void;
+
+/**
+ * axios reports `progress` as a fraction, but only when the total is known;
+ * it throttles these to three a second, so this runs rarely enough that the
+ * arithmetic does not matter.
+ */
+function reporter(onProgress?: ProgressFn) {
+  if (!onProgress) return undefined;
+  return (e: { loaded: number; total?: number; progress?: number }) => {
+    if (typeof e.progress === "number") {
+      onProgress(Math.round(Math.max(0, Math.min(1, e.progress)) * 100));
+    } else if (typeof e.total === "number" && e.total > 0) {
+      onProgress(Math.round(Math.max(0, Math.min(1, e.loaded / e.total)) * 100));
+    } else {
+      onProgress(null);
+    }
+  };
+}
+
 export interface StoredRecording {
   attempt_id: string;
   question_id: string;
@@ -49,10 +79,13 @@ export async function uploadRecording(
   questionId: string,
   audio: Blob,
   filename = "answer.webm",
+  onProgress?: ProgressFn,
 ): Promise<StoredRecording> {
   const form = new FormData();
   form.append("audio", audio, filename);
-  const { data } = await api.post<StoredRecording>(path(attemptId, questionId), form);
+  const { data } = await api.post<StoredRecording>(path(attemptId, questionId), form, {
+    onUploadProgress: reporter(onProgress),
+  });
   return data;
 }
 
@@ -61,12 +94,14 @@ export async function uploadAnswerFile(
   attemptId: string,
   questionId: string,
   file: File,
+  onProgress?: ProgressFn,
 ): Promise<StoredRecording> {
   const form = new FormData();
   form.append("upload", file, file.name);
   const { data } = await api.post<StoredRecording>(
     `${path(attemptId, questionId)}/file`,
     form,
+    { onUploadProgress: reporter(onProgress) },
   );
   return data;
 }

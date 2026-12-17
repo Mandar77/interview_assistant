@@ -19,7 +19,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const { uploadRecording, fetchPlayback } = vi.hoisted(() => ({
@@ -117,6 +117,42 @@ describe("recording an answer", () => {
     // A tab that keeps the mic light on after an answer is finished reads as
     // still listening, whatever the UI says.
     await waitFor(() => expect(stopTrack).toHaveBeenCalled());
+  });
+});
+
+describe("saying how far along the upload is", () => {
+  it("counts up, then stops claiming to know once the bytes are gone", async () => {
+    // A recorded answer runs to 25 MB. Same reasoning as the file upload:
+    // the wait is long enough that a candidate needs to tell a working
+    // upload from a dead one, and 100% sent is not the same as stored.
+    let report!: (p: number | null) => void;
+    uploadRecording.mockImplementation(
+      (
+        _a: string,
+        _q: string,
+        _blob: Blob,
+        _name: string | undefined,
+        onProgress: (p: number | null) => void,
+      ) => {
+        report = onProgress;
+        return new Promise(() => {});
+      },
+    );
+    const user = userEvent.setup();
+    renderRecorder();
+
+    await recordOnce(user, AUDIO());
+    await waitFor(() => expect(uploadRecording).toHaveBeenCalledTimes(1));
+
+    act(() => report(0));
+    expect(screen.getByText("Uploading… 0%")).toBeInTheDocument();
+
+    act(() => report(60));
+    expect(screen.getByText("Uploading… 60%")).toBeInTheDocument();
+    expect(screen.getByTestId("button-progress")).toHaveStyle({ width: "60%" });
+
+    act(() => report(100));
+    expect(screen.getByText("Saving…")).toBeInTheDocument();
   });
 });
 

@@ -15,6 +15,14 @@
  * The size and type rules are the server's, restated here only so a
  * candidate learns about a 20 MB file before waiting for the upload rather
  * than after. The server still decides; this is courtesy, not a check.
+ *
+ * The upload reports how far along it is. It used to show a spinner and the
+ * word "Uploading…" for a file of up to 10 MB, which on a slow connection is
+ * indistinguishable from a hung request — and the one thing a candidate on a
+ * clock cannot afford is to wonder whether to start again. Once the bytes
+ * are all sent the wording changes to "Saving…": the measurable part is over
+ * and the server is still writing to the bucket, so a bar parked at 100%
+ * would be claiming something it does not know.
  */
 
 import { useCallback, useRef, useState } from "react";
@@ -48,6 +56,8 @@ export default function AnswerFileUpload({
   const [phase, setPhase] = useState<Phase>(existingName ? "stored" : "idle");
   const [name, setName] = useState<string | null>(existingName ?? null);
   const [error, setError] = useState<string | null>(null);
+  /** 0–100, or null while the total is unknown. */
+  const [sent, setSent] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const choose = useCallback(
@@ -70,8 +80,9 @@ export default function AnswerFileUpload({
       }
 
       setPhase("uploading");
+      setSent(0);
       try {
-        const stored = await uploadAnswerFile(attemptId, questionId, file);
+        const stored = await uploadAnswerFile(attemptId, questionId, file, setSent);
         setName(stored.filename ?? file.name);
         onStored(stored.file_ref, stored.filename ?? file.name);
         setPhase("stored");
@@ -103,6 +114,7 @@ export default function AnswerFileUpload({
           onClick={() => input.current?.click()}
           disabled={disabled}
           loading={phase === "uploading"}
+          progress={sent}
           leftIcon={
             phase === "stored" ? <RotateCcw size={16} aria-hidden /> : <Paperclip size={16} aria-hidden />
           }
@@ -111,8 +123,8 @@ export default function AnswerFileUpload({
         </Button>
 
         {phase === "uploading" && (
-          <span role="status" className="text-sm text-[var(--text-muted)]">
-            Uploading…
+          <span role="status" aria-live="polite" className="text-sm text-[var(--text-muted)]">
+            {sent === null ? "Uploading…" : sent < 100 ? `Uploading… ${sent}%` : "Saving…"}
           </span>
         )}
 
@@ -124,7 +136,7 @@ export default function AnswerFileUpload({
       </div>
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
+        <p role="alert" className="mt-3 text-sm text-[var(--error)]">
           {error}
         </p>
       )}

@@ -26,7 +26,7 @@ import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { Meter, Switch } from "./index";
+import { Button, Meter, Switch } from "./index";
 
 /** The knob is the only element in a Switch carrying `data-on`. */
 function knob(container: HTMLElement): HTMLElement {
@@ -94,6 +94,100 @@ describe("Switch", () => {
     const { container } = render(<Switch on />);
     expect(container.firstElementChild).toHaveAttribute("aria-hidden");
     expect(container.querySelector('[role="switch"]')).toBeNull();
+  });
+});
+
+describe("the Button progress rail", () => {
+  /**
+   * The rail only ever appears for a wait whose length is actually known.
+   * Almost nothing in this app has one -- a model generating questions, a
+   * rubric being scored, an assessment being deleted all take as long as
+   * they take -- so the interesting assertions are the ones about when the
+   * rail stays away.
+   */
+  it("grows with the number it is given", () => {
+    render(
+      <Button loading progress={42}>
+        Upload
+      </Button>,
+    );
+    expect(screen.getByTestId("button-progress")).toHaveStyle({ width: "42%" });
+  });
+
+  it("stays away when the wait has no measurable length", () => {
+    const { rerender } = render(<Button loading>Generate</Button>);
+    expect(screen.queryByTestId("button-progress")).not.toBeInTheDocument();
+
+    rerender(
+      <Button loading progress={null}>
+        Generate
+      </Button>,
+    );
+    expect(screen.queryByTestId("button-progress")).not.toBeInTheDocument();
+  });
+
+  it("stays away on a button that is not working", () => {
+    // A stale progress number left on an idle button would draw a rail under
+    // a control the user is about to press.
+    render(<Button progress={42}>Upload</Button>);
+    expect(screen.queryByTestId("button-progress")).not.toBeInTheDocument();
+  });
+
+  it("clamps, and ignores a number that is not one", () => {
+    const { rerender } = render(
+      <Button loading progress={140}>
+        Upload
+      </Button>,
+    );
+    expect(screen.getByTestId("button-progress")).toHaveStyle({ width: "100%" });
+
+    rerender(
+      <Button loading progress={-20}>
+        Upload
+      </Button>,
+    );
+    expect(screen.getByTestId("button-progress")).toHaveStyle({ width: "0%" });
+
+    rerender(
+      <Button loading progress={Number.NaN}>
+        Upload
+      </Button>,
+    );
+    expect(screen.queryByTestId("button-progress")).not.toBeInTheDocument();
+  });
+
+  it("keeps the spinner, which is what assistive tech has to go on", () => {
+    // The rail is aria-hidden and a button cannot carry progressbar
+    // semantics, so aria-busy is the whole of the non-visual signal from
+    // here. The percentage is announced by the caller's live region.
+    render(
+      <Button loading progress={42}>
+        Upload
+      </Button>,
+    );
+    const button = screen.getByRole("button");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toBeDisabled();
+    expect(screen.getByTestId("button-progress")).toHaveAttribute("aria-hidden");
+  });
+
+  it("uses a rail the eye can find on the variant it is drawn on", () => {
+    // Filled and unfilled buttons need opposite rails: white on the amber of
+    // a primary, amber on the surface of a ghost. One colour for both would
+    // vanish on one of them.
+    const { rerender } = render(
+      <Button loading progress={50}>
+        Upload
+      </Button>,
+    );
+    expect(screen.getByTestId("button-progress")).toHaveClass("bg-[var(--accent-contrast)]");
+
+    rerender(
+      <Button variant="ghost" loading progress={50}>
+        Upload
+      </Button>,
+    );
+    expect(screen.getByTestId("button-progress")).toHaveClass("bg-[var(--accent)]");
   });
 });
 

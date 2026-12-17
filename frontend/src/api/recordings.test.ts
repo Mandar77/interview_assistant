@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("./client", () => ({ api: { get, post } }));
 
-import { fetchPlayback, uploadRecording } from "./recordings";
+import { fetchPlayback, uploadAnswerFile, uploadRecording } from "./recordings";
 
 beforeEach(() => {
   get.mockReset();
@@ -104,5 +104,93 @@ describe("uploadRecording", () => {
     expect(url).toBe("/api/v1/recordings/att-1/q1");
     expect(body).toBeInstanceOf(FormData);
     expect((body as FormData).get("audio")).toBeInstanceOf(Blob);
+  });
+});
+
+/**
+ * Progress reporting.
+ *
+ * These matter more than they look. The caller turns the number into a rail
+ * on a button and into the words "Uploading… 42%", and a candidate deciding
+ * whether a stalled upload needs restarting is acting on it. Reporting a
+ * fabricated number would be worse than reporting nothing, so the one case
+ * that has to be right is the one where the browser cannot say how big the
+ * body is: that reports null, and the UI falls back to a spinner.
+ */
+describe("upload progress", () => {
+  /** Run whatever onUploadProgress the call was configured with. */
+  function fire(event: { loaded: number; total?: number; progress?: number }) {
+    const config = post.mock.calls[0][2];
+    config.onUploadProgress(event);
+  }
+
+  it("prefers the fraction axios computed over the raw byte counts", async () => {
+    // The two agree in every real event, so passing consistent values here
+    // would assert nothing: deleting the whole `progress` branch would still
+    // pass, because the fallback arrives at the same number. Disagreeing
+    // values are the only way to say which input is authoritative.
+    post.mockResolvedValue({ data: { file_ref: "k" } });
+    const seen: (number | null)[] = [];
+
+    await uploadAnswerFile("att-1", "q1", new File(["x"], "a.pdf"), (p) => seen.push(p));
+    fire({ loaded: 1, total: 1000, progress: 0.5 });
+
+    expect(seen).toEqual([50]);
+  });
+
+  it("falls back to loaded over total when axios omits the fraction", async () => {
+    post.mockResolvedValue({ data: { file_ref: "k" } });
+    const seen: (number | null)[] = [];
+
+    await uploadAnswerFile("att-1", "q1", new File(["x"], "a.pdf"), (p) => seen.push(p));
+    fire({ loaded: 250, total: 1000 });
+
+    expect(seen).toEqual([25]);
+  });
+
+  it("reports null rather than a guess when the total is unknown", async () => {
+    post.mockResolvedValue({ data: { file_ref: "k" } });
+    const seen: (number | null)[] = [];
+
+    await uploadAnswerFile("att-1", "q1", new File(["x"], "a.pdf"), (p) => seen.push(p));
+    fire({ loaded: 9000 });
+    fire({ loaded: 9000, total: 0 });
+
+    expect(seen).toEqual([null, null]);
+  });
+
+  it("clamps, so a server that over-reports cannot push the rail past full", async () => {
+    post.mockResolvedValue({ data: { file_ref: "k" } });
+    const seen: (number | null)[] = [];
+
+    await uploadAnswerFile("att-1", "q1", new File(["x"], "a.pdf"), (p) => seen.push(p));
+    fire({ loaded: 2000, total: 1000, progress: 2 });
+    fire({ loaded: -5, total: 1000, progress: -0.2 });
+
+    expect(seen).toEqual([100, 0]);
+  });
+
+  it("configures no progress handler when the caller wants none", async () => {
+    post.mockResolvedValue({ data: { file_ref: "k" } });
+
+    await uploadAnswerFile("att-1", "q1", new File(["x"], "a.pdf"));
+
+    expect(post.mock.calls[0][2].onUploadProgress).toBeUndefined();
+  });
+
+  it("reaches the recording upload too, not only the file one", async () => {
+    post.mockResolvedValue({ data: { file_ref: "k" } });
+    const seen: (number | null)[] = [];
+
+    await uploadRecording(
+      "att-1",
+      "q1",
+      new Blob(["x"]),
+      undefined,
+      (p) => seen.push(p),
+    );
+    fire({ loaded: 3, total: 4, progress: 0.75 });
+
+    expect(seen).toEqual([75]);
   });
 });
