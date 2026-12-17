@@ -9,6 +9,7 @@
 // list of results stays calm and scannable.
 
 import { AlertTriangle, Check, Clock, Hammer, HelpCircle, X, Zap } from "lucide-react";
+import { Meter } from "../ui";
 
 interface TestResult {
   test_case_index: number;
@@ -115,12 +116,7 @@ export default function TestResults({ results, loading }: TestResultsProps) {
         </div>
 
         {/* Pass-rate rail: one thin bar instead of a coloured background */}
-        <div className="mb-3 h-1 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
-          <div
-            className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500"
-            style={{ width: `${Math.max(0, Math.min(100, results.pass_rate))}%`, background: headerTone }}
-          />
-        </div>
+        <Meter className="mb-3 h-1" value={results.pass_rate} tone={headerTone} />
 
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-[var(--text-muted)]">
           <span>

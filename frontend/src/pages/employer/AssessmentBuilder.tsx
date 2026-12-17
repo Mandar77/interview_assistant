@@ -26,6 +26,7 @@ import {
   PageLoader,
   SectionTitle,
   Select,
+  Switch,
   Textarea,
 } from "../../ui";
 import QuestionBank from "./QuestionBank";
@@ -631,17 +632,7 @@ export default function AssessmentBuilder() {
                       <p className="text-sm font-medium text-[var(--text)]">{label}</p>
                       <p className="text-xs text-[var(--text-muted)]">{hint}</p>
                     </div>
-                    <span
-                      className={`relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)] transition-colors ${
-                        on ? "bg-[var(--accent)]" : "bg-[var(--surface-3)]"
-                      }`}
-                    >
-                      <span
-                        className={`absolute top-0.5 h-4 w-4 rounded-[var(--radius-pill)] bg-white shadow transition-[background-color,border-color,color,box-shadow,transform] ${
-                          on ? "left-4" : "left-0.5"
-                        }`}
-                      />
-                    </span>
+                    <Switch on={on} />
                   </button>
                 );
               })}
@@ -674,20 +665,7 @@ export default function AssessmentBuilder() {
                     Ask, Plan and Agent modes on coding questions.
                   </p>
                 </div>
-                <span
-                  aria-hidden="true"
-                  className={`relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)] transition-colors ${
-                    assessment.permissions.allow_ai_assistant
-                      ? "bg-[var(--accent)]"
-                      : "bg-[var(--surface-3)]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 h-4 w-4 rounded-[var(--radius-pill)] bg-white shadow transition-[background-color,border-color,color,box-shadow,transform] ${
-                      assessment.permissions.allow_ai_assistant ? "left-4" : "left-0.5"
-                    }`}
-                  />
-                </span>
+                <Switch on={!!assessment.permissions.allow_ai_assistant} />
               </button>
 
               {/* What the author is actually choosing. Turning this on
@@ -734,22 +712,9 @@ export default function AssessmentBuilder() {
                       After submitting, spoken or typed, graded against what they wrote.
                     </p>
                   </div>
-                  <span
-                    // Purely the picture of the switch now; the button above
-                    // carries the role, the name and the state.
-                    aria-hidden="true"
-                    className={`relative h-5 w-9 shrink-0 rounded-[var(--radius-pill)] transition-colors ${
-                      assessment.permissions.require_code_defence
-                        ? "bg-[var(--accent)]"
-                        : "bg-[var(--surface-3)]"
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 h-4 w-4 rounded-[var(--radius-pill)] bg-white shadow transition-[background-color,border-color,color,box-shadow,transform] ${
-                        assessment.permissions.require_code_defence ? "left-4" : "left-0.5"
-                      }`}
-                    />
-                  </span>
+                  {/* Purely the picture of the switch; the button above
+                      carries the role, the name and the state. */}
+                  <Switch on={!!assessment.permissions.require_code_defence} />
                 </button>
 
                 <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">

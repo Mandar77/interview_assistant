@@ -14,7 +14,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, BarChart3, Plus, Target } from "lucide-react";
-import { Badge, Button, Card, EmptyState } from "../ui";
+import { Badge, Button, Card, EmptyState, Meter } from "../ui";
 import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
 import { cn, getScoreTone, formatScore, getScoreLabel } from "../lib/utils";
@@ -96,9 +96,7 @@ function ScoreBar({ label, value }: { label: string; value: number }) {
         <span className="text-[var(--text-secondary)]">{label}</span>
         <span className="font-mono font-medium text-[var(--text)]">{formatScore(safe)}</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
-        <div className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500" style={{ width: `${safe}%`, background: tone }} />
-      </div>
+      <Meter className="h-1.5" value={safe} tone={tone} />
     </div>
   );
 }

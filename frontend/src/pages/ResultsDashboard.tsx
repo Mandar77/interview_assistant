@@ -13,7 +13,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, CheckCircle2, Code2, Lightbulb, MessageSquare, Mic, Target } from "lucide-react";
 import { api } from "../api/client";
 import { ownerQuestionId } from "../components/CodeDefence";
-import { Badge, Button, Card } from "../ui";
+import { Badge, Button, Card, Meter } from "../ui";
 import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
 import { getScoreLabel, getScoreTone, formatScore } from "../lib/utils";
@@ -417,12 +417,11 @@ export default function ResultsDashboard() {
                   {getScoreLabel(technical.score)}
                 </p>
                 {technical.score !== null && (
-                  <div className="mx-auto mt-5 h-2 max-w-md overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
-                    <div
-                      className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-700"
-                      style={{ width: `${technical.score}%`, background: getScoreTone(technical.score) }}
-                    />
-                  </div>
+                  <Meter
+                    className="mx-auto mt-5 h-2 max-w-md"
+                    value={technical.score}
+                    tone={getScoreTone(technical.score)}
+                  />
                 )}
                 <p className="mx-auto mt-4 max-w-lg text-sm text-[var(--text-muted)]">
                   Scored on correctness alone. How clearly or confidently you spoke is rated
@@ -457,12 +456,11 @@ export default function ResultsDashboard() {
                   </div>
 
                   {engine.score !== null ? (
-                    <div className="mb-3 h-1.5 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
-                      <div
-                        className="h-full rounded-[var(--radius-pill)] transition-[background-color,border-color,color,box-shadow,transform] duration-500"
-                        style={{ width: `${engine.score}%`, background: getScoreTone(engine.score) }}
-                      />
-                    </div>
+                    <Meter
+                      className="mb-3 h-1.5"
+                      value={engine.score}
+                      tone={getScoreTone(engine.score)}
+                    />
                   ) : (
                     <p className="mb-3 text-sm text-[var(--text-muted)]">
                       Not assessed — no data was captured for this area.

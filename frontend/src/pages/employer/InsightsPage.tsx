@@ -36,7 +36,7 @@ import {
 } from "../../api/platform";
 import AuditLog from "./AuditLog";
 import AppShell from "../../ui/AppShell";
-import { Button, Card, EmptyState, ErrorState, Select, Skeleton } from "../../ui";
+import { Button, Card, EmptyState, ErrorState, Meter, Select, Skeleton } from "../../ui";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, getScoreColor } from "../../lib/utils";
 
@@ -117,13 +117,7 @@ export function FunnelRow({
           {note && <span className="ml-2 text-xs font-normal text-[var(--text-muted)]">{note}</span>}
         </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
-        <div
-          data-testid="funnel-bar"
-          className="h-full rounded-[var(--radius-pill)] bg-[var(--accent)] transition-[width] duration-500"
-          style={{ width: `${width}%` }}
-        />
-      </div>
+      <Meter className="h-1.5" value={width} fillClassName="bg-[var(--accent)]" testId="funnel-bar" />
     </div>
   );
 }
@@ -401,12 +395,11 @@ export default function InsightsPage() {
                               {s.attempts} of {data.integrity.monitored}
                             </span>
                           </div>
-                          <div className="h-1 overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
-                            <div
-                              className="h-full rounded-[var(--radius-pill)] bg-[var(--warning)] transition-[width] duration-500"
-                              style={{ width: `${s.share ?? 0}%` }}
-                            />
-                          </div>
+                          <Meter
+                            className="h-1"
+                            value={s.share ?? 0}
+                            fillClassName="bg-[var(--warning)]"
+                          />
                         </li>
                       ))}
                     </ul>
