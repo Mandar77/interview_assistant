@@ -13,6 +13,7 @@ import {
 } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
 import { Badge, Button, EmptyState, Input, SectionTitle, Skeleton } from "../../ui";
+import { useSkeletonHandoff } from "../../ui/useSkeletonHandoff";
 import { EMPLOYER_NAV } from "./nav";
 
 const STATUS_TONE = { draft: "neutral", published: "success", archived: "warning" } as const;
@@ -21,6 +22,7 @@ export default function EmployerDashboard() {
   const navigate = useNavigate();
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [loading, setLoading] = useState(true);
+  const handoff = useSkeletonHandoff(loading);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [templates, setTemplates] = useState<AssessmentTemplate[]>([]);
@@ -132,12 +134,14 @@ export default function EmployerDashboard() {
         Assessments
       </SectionTitle>
 
-      {loading ? (
-        <div className="grid gap-3">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-[76px] w-full" />
-          ))}
-        </div>
+      {handoff.pending ? (
+        handoff.placeholder && (
+          <div className="grid gap-3">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[76px] w-full" />
+            ))}
+          </div>
+        )
       ) : assessments.length === 0 ? (
         <EmptyState
           icon={<FileText size={22} />}

@@ -19,6 +19,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { Button, Textarea } from "../ui";
+import SegmentedControl from "../ui/SegmentedControl";
 import { BrandMark } from "../ui/AppShell";
 import ThemeToggle from "../theme/ThemeToggle";
 import { useAuth } from "../auth/AuthContext";
@@ -346,21 +347,19 @@ export default function HomePage() {
               <label className="mb-2 block text-sm font-medium text-[var(--text-secondary)]">
                 Difficulty
               </label>
-              <div className="flex gap-1 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] p-1">
-                {["easy", "medium", "hard"].map((level) => (
-                  <button
-                    key={level}
-                    onClick={() => setDifficulty(level)}
-                    className={`flex-1 rounded-[var(--radius-control)] py-1.5 text-sm font-medium capitalize transition-[background-color,border-color,color,box-shadow,transform] ${
-                      difficulty === level
-                        ? "bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-sm)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text)]"
-                    }`}
-                  >
-                    {level}
-                  </button>
-                ))}
-              </div>
+              {/* The three buttons previously carried no state attribute
+                  at all, so a screen reader announced "easy, medium, hard"
+                  with no way to tell which was chosen. */}
+              <SegmentedControl
+                label="Difficulty"
+                value={difficulty}
+                onChange={setDifficulty}
+                className="capitalize"
+                options={["easy", "medium", "hard"].map((level) => ({
+                  value: level,
+                  label: level,
+                }))}
+              />
             </div>
 
             <div>

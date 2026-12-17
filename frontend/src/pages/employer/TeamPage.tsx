@@ -28,6 +28,7 @@ import { authApi, type OrgInvite, type OrgMember } from "../../api/platform";
 import { useAuth } from "../../auth/AuthContext";
 import AppShell from "../../ui/AppShell";
 import { Badge, Button, Input, Select, Skeleton } from "../../ui";
+import { useSkeletonHandoff } from "../../ui/useSkeletonHandoff";
 import { EMPLOYER_NAV } from "./nav";
 
 const STATE_TONE: Record<string, "success" | "warning" | "neutral"> = {
@@ -51,6 +52,7 @@ export default function TeamPage() {
   const [members, setMembers] = useState<OrgMember[]>([]);
   const [invites, setInvites] = useState<OrgInvite[]>([]);
   const [loading, setLoading] = useState(true);
+  const handoff = useSkeletonHandoff(loading);
   const [error, setError] = useState("");
 
   const [email, setEmail] = useState("");
@@ -135,11 +137,13 @@ export default function TeamPage() {
         </p>
       )}
 
-      {loading ? (
-        <div className="space-y-3">
-          <Skeleton className="h-24" />
-          <Skeleton className="h-32" />
-        </div>
+      {handoff.pending ? (
+        handoff.placeholder && (
+          <div className="space-y-3">
+            <Skeleton className="h-24" />
+            <Skeleton className="h-32" />
+          </div>
+        )
       ) : (
         <div className="space-y-6">
           {isAdmin && (

@@ -25,6 +25,7 @@ import { ScrollText } from "lucide-react";
 
 import { recruiterApi, type AuditListing } from "../../api/platform";
 import { Select, Skeleton } from "../../ui";
+import { useSkeletonHandoff } from "../../ui/useSkeletonHandoff";
 
 /** Entries fetched per page. The backend caps at 1,000 regardless. */
 const PAGE_SIZE = 200;
@@ -40,6 +41,7 @@ function detailLine(detail: Record<string, unknown>): string {
 export default function AuditLog() {
   const [listing, setListing] = useState<AuditListing | null>(null);
   const [loading, setLoading] = useState(true);
+  const handoff = useSkeletonHandoff(loading);
   const [error, setError] = useState("");
   const [action, setAction] = useState("");
 
@@ -59,7 +61,7 @@ export default function AuditLog() {
     void load();
   }, [load]);
 
-  if (loading) return <Skeleton className="h-48" />;
+  if (handoff.pending) return handoff.placeholder ? <Skeleton className="h-48" /> : null;
 
   if (error) {
     return (

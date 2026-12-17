@@ -37,6 +37,7 @@ import {
 } from "../../api/platform";
 import AppShell from "../../ui/AppShell";
 import { Button, EmptyState, Select, Skeleton, Textarea } from "../../ui";
+import { useSkeletonHandoff } from "../../ui/useSkeletonHandoff";
 import RecordingPlayer from "../../components/RecordingPlayer";
 import AnswerFileLink from "../../components/AnswerFileLink";
 import { EMPLOYER_NAV } from "./nav";
@@ -697,6 +698,7 @@ export default function RecruiterPanel() {
   const [rows, setRows] = useState<CandidatePanelRow[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [loading, setLoading] = useState(true);
+  const handoff = useSkeletonHandoff(loading);
   const [detail, setDetail] = useState<any | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -833,10 +835,12 @@ export default function RecruiterPanel() {
         </p>
       )}
 
-      {loading ? (
-        <div className="space-y-2">
-          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
-        </div>
+      {handoff.pending ? (
+        handoff.placeholder && (
+          <div className="space-y-2">
+            {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
+          </div>
+        )
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<Users size={22} />}

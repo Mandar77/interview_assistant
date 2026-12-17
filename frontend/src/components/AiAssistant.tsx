@@ -24,6 +24,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Loader2, Send, ShieldAlert } from "lucide-react";
+import SegmentedControl from "../ui/SegmentedControl";
 
 import {
   askAssistant,
@@ -147,27 +148,12 @@ export default function AiAssistant({
       </div>
 
       {/* Mode selector */}
-      <div
-        role="radiogroup"
-        aria-label="Assistant mode"
-        className="flex gap-1 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-2)] p-1"
-      >
-        {modes.map((m) => (
-          <button
-            key={m.key}
-            role="radio"
-            aria-checked={mode === m.key}
-            onClick={() => setMode(m.key as AssistMode)}
-            className={`flex-1 rounded-[var(--radius-control)] py-1.5 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] ${
-              mode === m.key
-                ? "bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-sm)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text)]"
-            }`}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        label="Assistant mode"
+        value={mode}
+        onChange={(next) => setMode(next as AssistMode)}
+        options={modes.map((m) => ({ value: m.key, label: m.label }))}
+      />
       <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">{active.description}</p>
 
       {/* The terms, at the moment of choosing. Not dismissible: a record

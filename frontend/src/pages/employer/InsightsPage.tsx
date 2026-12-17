@@ -37,6 +37,7 @@ import {
 import AuditLog from "./AuditLog";
 import AppShell from "../../ui/AppShell";
 import { Button, Card, EmptyState, ErrorState, Meter, Select, Skeleton } from "../../ui";
+import { useSkeletonHandoff } from "../../ui/useSkeletonHandoff";
 import { EMPLOYER_NAV } from "./nav";
 import { cn, getScoreColor } from "../../lib/utils";
 
@@ -157,6 +158,7 @@ export default function InsightsPage() {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [scope, setScope] = useState("");
   const [loading, setLoading] = useState(true);
+  const handoff = useSkeletonHandoff(loading);
   const [error, setError] = useState("");
 
   const load = useCallback(async (assessmentId: string) => {
@@ -204,11 +206,13 @@ export default function InsightsPage() {
 
       <div className="mb-5">{filter}</div>
 
-      {loading ? (
-        <div className="space-y-4">
-          <Skeleton className="h-24" />
-          <Skeleton className="h-48" />
-        </div>
+      {handoff.pending ? (
+        handoff.placeholder && (
+          <div className="space-y-4">
+            <Skeleton className="h-24" />
+            <Skeleton className="h-48" />
+          </div>
+        )
       ) : error ? (
         <ErrorState
           title="Figures unavailable"
