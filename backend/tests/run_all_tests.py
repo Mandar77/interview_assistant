@@ -78,6 +78,7 @@ class MasterTestRunner:
             TestSuite("Data retention", "test_retention.py", 180),
             TestSuite("Settings reachability", "test_settings_reachability.py", 180),
             TestSuite("Object store", "test_object_store.py", 180),
+            TestSuite("Storage preflight", "test_preflight_storage.py", 120),
             TestSuite("Practice history", "test_practice_history.py", 180),
             TestSuite("Answer recordings", "test_answer_recordings.py", 240),
             TestSuite("Assignment invites", "test_assignment_invites.py", 180),

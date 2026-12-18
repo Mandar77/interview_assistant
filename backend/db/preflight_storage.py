@@ -4,7 +4,10 @@ Location: backend/db/preflight_storage.py
 
 Run:
     SUPABASE_URL=... SUPABASE_KEY=... OBJECT_STORE_BUCKET=... \
-        python db/preflight_storage.py
+        python db/preflight_storage.py [--create]
+
+`--create` makes the bucket first if it is not there, private, with a size
+limit. Without it the script only reports.
 
 Why this exists
 ---------------
@@ -19,6 +22,14 @@ real upload:
     existing. Every put then fails.
   * **The key is the `anon` key.** A private bucket denies it everything, so
     the service authenticates successfully and can read nothing.
+
+  * **The bucket is public.** This one is worse than a failure, because
+    everything below passes. Supabase's create-bucket dialog has a "Public
+    bucket" switch, and a public bucket serves every object to anyone who has
+    the path -- while `file_ref` values travel to the candidate and to every
+    reviewer in ordinary API responses. The signed URLs the app mints would
+    still work, and would be pointless. So the bucket's visibility is checked
+    rather than assumed.
 
 This does the real round trip -- upload, download and compare the bytes, sign
 a URL and fetch it the way a browser would, delete, and confirm it is gone --
@@ -44,6 +55,72 @@ from db.object_store import ObjectNotFound, SupabaseObjectStore  # noqa: E402
 
 PREFIX = "__preflight__"
 
+# The larger of the app's two upload caps (MAX_AUDIO_BYTES in utils/uploads.py;
+# documents stop at 10 MB). Set on the bucket as well as in the app so a
+# request that somehow bypasses the service cannot fill the free tier.
+BUCKET_FILE_SIZE_LIMIT = 25 * 1024 * 1024
+
+# Deliberately no allowed_mime_types. The app sniffs the bytes of every upload
+# and is the right place for that rule; duplicating it here means a type added
+# to utils/uploads.py starts failing at the bucket instead, months later, with
+# an error that names neither file.
+
+BUCKET_CREATED = "created"
+BUCKET_EXISTS = "exists"
+BUCKET_REFUSED = "refused"
+
+
+async def describe_bucket(url: str, key: str, bucket: str, *, transport=None):
+    """The bucket's record, or None if it is missing or out of reach.
+
+    Separate from `SupabaseObjectStore.healthcheck`, which answers only yes or
+    no. The body carries `public`, and that is the field worth reading.
+    """
+    auth = {"apikey": key, "Authorization": f"Bearer {key}"}
+    async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
+        resp = await client.get(
+            f"{url.rstrip('/')}/storage/v1/bucket/{bucket}", headers=auth
+        )
+    if resp.status_code != 200:
+        return None
+    try:
+        return resp.json()
+    except ValueError:
+        return None
+
+
+async def create_bucket(url: str, key: str, bucket: str, *, transport=None):
+    """Make the bucket, private. Returns (status, detail).
+
+    Idempotent: a bucket that is already there is not an error, because the
+    first thing anyone does after a failed run is run it again.
+    """
+    existing = await describe_bucket(url, key, bucket, transport=transport)
+    if existing is not None:
+        return BUCKET_EXISTS, ""
+
+    auth = {"apikey": key, "Authorization": f"Bearer {key}"}
+    async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
+        resp = await client.post(
+            f"{url.rstrip('/')}/storage/v1/bucket",
+            headers=auth,
+            json={
+                "id": bucket,
+                "name": bucket,
+                "public": False,
+                "file_size_limit": BUCKET_FILE_SIZE_LIMIT,
+            },
+        )
+    if resp.status_code in (200, 201):
+        return BUCKET_CREATED, ""
+    if resp.status_code == 409:
+        # Raced, or exists but the GET above could not see it -- which is what
+        # an anon key looks like. Let the checks below say which.
+        return BUCKET_EXISTS, ""
+    # The body names the reason ("new row violates row-level security
+    # policy" for an anon key) and contains nothing about any person.
+    return BUCKET_REFUSED, f"HTTP {resp.status_code}: {resp.text[:200]}"
+
 _passed = _failed = 0
 
 
@@ -67,10 +144,27 @@ async def main() -> int:
     if not url or not key:
         print("SUPABASE_URL and SUPABASE_KEY must both be set.")
         return 2
+    if "your-project" in url or len(key) < 40:
+        print("SUPABASE_URL or SUPABASE_KEY still looks like the example value.")
+        print("backend/.env ships as a copy of .env.example; fill in the real")
+        print("project URL and the service_role key before running this.")
+        return 2
 
     print("=" * 62)
     print(f"STORAGE PREFLIGHT -- bucket {bucket!r}")
     print("=" * 62)
+
+    if "--create" in sys.argv[1:]:
+        status, detail = await create_bucket(url, key, bucket)
+        if status == BUCKET_CREATED:
+            print(f"  MADE  bucket {bucket!r}, private, "
+                  f"{BUCKET_FILE_SIZE_LIMIT // (1024 * 1024)} MB limit")
+        elif status == BUCKET_EXISTS:
+            print(f"  KEPT  bucket {bucket!r} already exists")
+        else:
+            print(f"  FAIL  could not create bucket {bucket!r}")
+            print(f"        {detail}")
+            return 1
 
     store = SupabaseObjectStore(url, key, bucket)
     key_path = f"{PREFIX}/{uuid.uuid4()}.bin"
@@ -84,7 +178,19 @@ async def main() -> int:
           f"bucket does not exist, or SUPABASE_KEY is not the service_role key.")
     if not reachable:
         print("\nStopping: nothing below can succeed.")
+        print("Run again with --create to make the bucket.")
         return 1
+
+    # Before the round trip, because every check below passes just as happily
+    # against a public bucket, and a public bucket is the one misconfiguration
+    # here that is worse than an outage.
+    record = await describe_bucket(url, key, bucket)
+    check("the bucket is private", record is not None and record.get("public") is False,
+          f"the bucket reports public={None if record is None else record.get('public')!r}. "
+          "Every object in it is then readable by anyone holding the path, and "
+          "file_ref values are returned to candidates and reviewers in ordinary "
+          "API responses. Turn off public access on this bucket; the signed URLs "
+          "the app mints are what is meant to grant access.")
 
     try:
         await store.put(key_path, payload, content_type="application/octet-stream")
